@@ -1,3 +1,11 @@
+// Файл middleware.go — «промежуточные слои» HTTP: код, который выполняется
+// до/после обработчика любого запроса.
+//   - cors          — разрешает запросы с фронтенда (другой адрес/порт) и отвечает на preflight (OPTIONS);
+//   - originGuard   — не пускает изменяющие запросы (POST/DELETE) с чужих сайтов (защита от CSRF);
+//   - secureHeaders — добавляет защитные заголовки;
+//   - logging       — пишет в лог метод, путь и время (без тел запросов, чтобы не светить пароли);
+//   - recoverer     — превращает панику в ответ 500, чтобы сервер не упал;
+//   - rateLimiter   — ограничивает частоту попыток входа (защита от подбора пароля).
 package api
 
 import (
@@ -88,6 +96,7 @@ type statusWriter struct {
 	status int
 }
 
+// WriteHeader — запоминает код ответа для лога.
 func (w *statusWriter) WriteHeader(code int) { w.status = code; w.ResponseWriter.WriteHeader(code) }
 
 // Flush нужен потоковым ответам (SSE): иначе обёртка скрыла бы http.Flusher.
@@ -130,10 +139,12 @@ type rateLimiter struct {
 	now    func() time.Time
 }
 
+// newRateLimiter — создаёт ограничитель: не больше limit попыток за окно window с одного IP.
 func newRateLimiter(limit int, window time.Duration) *rateLimiter {
 	return &rateLimiter{hits: map[string][]time.Time{}, limit: limit, window: window, now: time.Now}
 }
 
+// allow — true, если очередная попытка укладывается в лимит.
 func (l *rateLimiter) allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()

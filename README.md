@@ -92,6 +92,7 @@ backend/
   internal/hostkeys   хранилище доверенных ключей
   internal/validate, shellquote, journal, config
 frontend/             React-приложение (Vite)
+docs/                 РАЗБОР_ПРОЕКТА.md — как всё устроено простыми словами
 ```
 
 ## Ограничения и что проверено

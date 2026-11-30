@@ -1,3 +1,5 @@
+// Страница одного контейнера: нагрузка (CPU/память/сеть), живые логи через SSE
+// (EventSource — сервер сам присылает новые строки), параметры (порты, тома, окружение) и сырой inspect.
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { usePolling } from '../hooks.js';

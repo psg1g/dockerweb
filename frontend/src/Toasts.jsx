@@ -1,3 +1,4 @@
+// Всплывающие уведомления («Контейнер запущен», «Ошибка…»). useToast() даёт функции ok() и err().
 import React, { createContext, useCallback, useContext, useState } from 'react';
 
 const Ctx = createContext({ push: () => {} });

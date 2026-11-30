@@ -1,3 +1,4 @@
+// Образы Docker: список, загрузка (pull), удаление и очистка неиспользуемых.
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { usePolling } from '../hooks.js';

@@ -1,3 +1,7 @@
+// Файл dial.go — настоящее SSH-подключение (через golang.org/x/crypto/ssh):
+// проверка ключа сервера, вход по паролю или ключу, выполнение команд,
+// потоковый вывод, keep-alive. Всё остальное приложение видит это только
+// через интерфейс Client, поэтому в тестах его заменяют заглушкой.
 package sshpool
 
 import (
@@ -105,6 +109,7 @@ func NewSSHDialer(store HostKeyStore, timeout time.Duration, insecure bool) Dial
 	}
 }
 
+// authMethods — собирает способы входа: пароль, keyboard-interactive или приватный ключ (с парольной фразой).
 func authMethods(p ConnectParams) ([]ssh.AuthMethod, error) {
 	switch p.AuthType {
 	case "password":
@@ -156,6 +161,7 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	return b.Buffer.Write(p)
 }
 
+// Exec — выполняет команду в новой SSH-сессии (на одном соединении их может быть много) и возвращает вывод и код выхода.
 func (s *sshClient) Exec(ctx context.Context, cmd string) (ExecResult, error) {
 	sess, err := s.c.NewSession()
 	if err != nil {
@@ -185,6 +191,7 @@ func (s *sshClient) Exec(ctx context.Context, cmd string) (ExecResult, error) {
 	}
 }
 
+// Stream — выполняет долгую команду и пишет её вывод по мере появления (для живых логов).
 func (s *sshClient) Stream(ctx context.Context, cmd string, w io.Writer) error {
 	sess, err := s.c.NewSession()
 	if err != nil {
@@ -208,6 +215,7 @@ func (s *sshClient) Stream(ctx context.Context, cmd string, w io.Writer) error {
 	}
 }
 
+// Dial — открывает TCP-подключение изнутри SSH (основа проброса портов).
 func (s *sshClient) Dial(network, addr string) (net.Conn, error) { return s.c.Dial(network, addr) }
 
 // Ping отправляет keep-alive запрос OpenSSH. Сервер может ответить «не знаю
@@ -217,4 +225,5 @@ func (s *sshClient) Ping() error {
 	return err
 }
 
+// Close — закрывает SSH-соединение.
 func (s *sshClient) Close() error { return s.c.Close() }

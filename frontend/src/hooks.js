@@ -1,3 +1,5 @@
+// Свои React-хуки: usePolling — периодическое обновление данных с сервера,
+// useHashRoute/navigate — простейшая навигация по части адреса после #.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 // usePolling периодически вызывает fn; пауза, пока вкладка скрыта.

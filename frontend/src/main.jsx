@@ -1,3 +1,4 @@
+// Точка входа фронтенда: монтирует React-приложение в <div id="root"> страницы index.html.
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';

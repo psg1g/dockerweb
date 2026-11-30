@@ -1,3 +1,4 @@
+// Обзор: версия Docker, число контейнеров и образов, память/CPU сервера, занятое место на диске.
 import React from 'react';
 import { api } from '../api.js';
 import { usePolling } from '../hooks.js';

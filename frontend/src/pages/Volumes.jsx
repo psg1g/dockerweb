@@ -1,3 +1,4 @@
+// Тома Docker: список с указанием, какие контейнеры их используют, создание, удаление, очистка.
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { usePolling } from '../hooks.js';

@@ -1,3 +1,4 @@
+// Проброс портов: открыть/закрыть SSH-туннель и посмотреть трафик и число соединений.
 import React, { useState } from 'react';
 import { api } from '../api.js';
 import { usePolling } from '../hooks.js';

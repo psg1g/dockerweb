@@ -1,3 +1,13 @@
+// Файл server.go — главный файл HTTP API: здесь таблица маршрутов (какой URL
+// какая функция обрабатывает) и сами обработчики.
+//
+// Как устроен запрос:
+//  1. Браузер вызывает POST /api/connect — сервер открывает SSH-соединение,
+//     кладёт его в пул и выдаёт cookie dm_session (идентификатор сеанса).
+//  2. Следующие запросы (контейнеры, образы…) приходят с этой cookie; обёртка
+//     s.session находит по ней соединение в пуле и передаёт обработчику.
+//  3. Обработчик через пакет docker выполняет команду на удалённом сервере
+//     и возвращает результат в JSON.
 package api
 
 import (
@@ -120,6 +130,7 @@ func (s *Server) session(h sessionHandler) http.HandlerFunc {
 	}
 }
 
+// connFromRequest — достаёт из cookie идентификатор сеанса и находит SSH-соединение в пуле.
 func (s *Server) connFromRequest(r *http.Request) (*sshpool.Conn, bool) {
 	ck, err := r.Cookie(cookieName)
 	if err != nil || ck.Value == "" {
@@ -128,6 +139,7 @@ func (s *Server) connFromRequest(r *http.Request) (*sshpool.Conn, bool) {
 	return s.pool.Get(ck.Value)
 }
 
+// setCookie — выдаёт браузеру cookie сеанса (HttpOnly — JavaScript её прочитать не может).
 func (s *Server) setCookie(w http.ResponseWriter, id string) {
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: id, Path: "/",
@@ -136,6 +148,7 @@ func (s *Server) setCookie(w http.ResponseWriter, id string) {
 	})
 }
 
+// clearCookie — удаляет cookie сеанса при выходе.
 func (s *Server) clearCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: "", Path: "/", MaxAge: -1,
@@ -154,6 +167,7 @@ type sessionInfo struct {
 	LastActivity time.Time `json:"lastActivity,omitempty"`
 }
 
+// infoOf — собирает безопасную для показа информацию о соединении (без паролей).
 func infoOf(c *sshpool.Conn) sessionInfo {
 	st := c.Status()
 	return sessionInfo{
@@ -162,6 +176,7 @@ func infoOf(c *sshpool.Conn) sessionInfo {
 	}
 }
 
+// decode — читает JSON из тела запроса; лишние поля и слишком большие тела отклоняются.
 func decode(r *http.Request, v any) error {
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
@@ -170,6 +185,7 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
+// cmdCtx — создаёт контекст с таймаутом COMMAND_TIMEOUT, чтобы команда не висела вечно.
 func (s *Server) cmdCtx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), s.cfg.CommandTimeout)
 }
@@ -203,6 +219,7 @@ type connectRequest struct {
 	TrustFingerprint string `json:"trustFingerprint"`
 }
 
+// handleConnect — POST /api/connect: проверяет ввод, открывает SSH-соединение в пуле и выдаёт cookie сеанса.
 func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if !s.limiter.allow(clientIP(r)) {
 		w.Header().Set("Retry-After", "60")
@@ -264,6 +281,7 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"session": infoOf(c), "docker": dk})
 }
 
+// checkAuth — проверяет, что для выбранного способа входа (пароль/ключ) переданы нужные поля.
 func checkAuth(req connectRequest) error {
 	switch req.AuthType {
 	case "password":
@@ -280,6 +298,7 @@ func checkAuth(req connectRequest) error {
 	return nil
 }
 
+// firstErr — возвращает первую непустую ошибку из списка.
 func firstErr(errs ...error) error {
 	for _, e := range errs {
 		if e != nil {
@@ -289,6 +308,7 @@ func firstErr(errs ...error) error {
 	return nil
 }
 
+// handleDisconnect — POST /api/disconnect: закрывает SSH-соединение и туннели, удаляет cookie.
 func (s *Server) handleDisconnect(w http.ResponseWriter, r *http.Request) {
 	if c, ok := s.connFromRequest(r); ok {
 		s.pool.Close(c.ID)
@@ -297,6 +317,7 @@ func (s *Server) handleDisconnect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"connected": false})
 }
 
+// handleSession — GET /api/session: подключён ли пользователь и к какому серверу.
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.connFromRequest(r)
 	if !ok {
@@ -308,6 +329,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 
 // ---------- сводка и журнал ----------
 
+// handleOverview — GET /api/overview: сводка по серверу (версия Docker, число контейнеров, диск).
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -319,6 +341,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, c *sshpo
 	writeJSON(w, http.StatusOK, map[string]any{"overview": ov, "session": infoOf(c)})
 }
 
+// handleJournal — GET /api/journal: журнал действий текущего сеанса.
 func (s *Server) handleJournal(w http.ResponseWriter, _ *http.Request, c *sshpool.Conn) {
 	s.jmu.Lock()
 	j := s.journals[c.ID]
@@ -332,6 +355,7 @@ func (s *Server) handleJournal(w http.ResponseWriter, _ *http.Request, c *sshpoo
 
 // ---------- контейнеры ----------
 
+// handleContainers — GET /api/containers: список контейнеров.
 func (s *Server) handleContainers(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -343,6 +367,7 @@ func (s *Server) handleContainers(w http.ResponseWriter, r *http.Request, c *ssh
 	writeJSON(w, http.StatusOK, list)
 }
 
+// handleRunContainer — POST /api/containers: запуск нового контейнера (docker run -d).
 func (s *Server) handleRunContainer(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	var opts docker.RunOptions
 	if err := decode(r, &opts); err != nil {
@@ -361,6 +386,7 @@ func (s *Server) handleRunContainer(w http.ResponseWriter, r *http.Request, c *s
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
+// handleInspectContainer — GET /api/containers/{id}: подробные данные контейнера (docker inspect).
 func (s *Server) handleInspectContainer(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -373,6 +399,7 @@ func (s *Server) handleInspectContainer(w http.ResponseWriter, r *http.Request, 
 	_, _ = w.Write(raw)
 }
 
+// handleContainerAction — POST /api/containers/{id}/{action}: start, stop, restart, pause, unpause.
 func (s *Server) handleContainerAction(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -386,6 +413,7 @@ func (s *Server) handleContainerAction(w http.ResponseWriter, r *http.Request, c
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// handleRemoveContainer — DELETE /api/containers/{id}: удаление контейнера.
 func (s *Server) handleRemoveContainer(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -399,11 +427,13 @@ func (s *Server) handleRemoveContainer(w http.ResponseWriter, r *http.Request, c
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// tailParam — читает параметр ?tail= (сколько последних строк лога показать).
 func tailParam(r *http.Request) int {
 	n, _ := strconv.Atoi(r.URL.Query().Get("tail"))
 	return n
 }
 
+// handleLogs — GET .../logs: последние строки лога одним ответом.
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -415,6 +445,7 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request, c *sshpool.C
 	writeJSON(w, http.StatusOK, map[string]string{"logs": out})
 }
 
+// handleStats — GET .../stats: нагрузка контейнера (CPU, память, сеть).
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -465,6 +496,7 @@ type sseWriter struct {
 	buf   []byte
 }
 
+// Write — принимает кусок вывода команды, режет на строки и отправляет каждую как SSE-событие.
 func (s *sseWriter) Write(p []byte) (int, error) {
 	s.buf = append(s.buf, p...)
 	for {
@@ -480,6 +512,7 @@ func (s *sseWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// flushRest — отправляет последний кусок, если он не заканчивался переводом строки.
 func (s *sseWriter) flushRest() {
 	if len(s.buf) > 0 {
 		s.emit(strings.TrimRight(string(s.buf), "\r\n"))
@@ -488,8 +521,10 @@ func (s *sseWriter) flushRest() {
 	}
 }
 
+// emit — формат SSE: строка «data: ...» и пустая строка-разделитель.
 func (s *sseWriter) emit(line string) { fmt.Fprintf(s.w, "data: %s\n\n", line) }
 
+// indexByte — позиция символа в байтах (-1, если нет).
 func indexByte(b []byte, c byte) int {
 	for i, x := range b {
 		if x == c {
@@ -501,6 +536,7 @@ func indexByte(b []byte, c byte) int {
 
 // ---------- образы ----------
 
+// handleImages — GET /api/images: список образов.
 func (s *Server) handleImages(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -517,6 +553,7 @@ type refRequest struct {
 	All bool   `json:"all"`
 }
 
+// handlePullImage — POST /api/images/pull: скачать образ.
 func (s *Server) handlePullImage(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	var req refRequest
 	if err := decode(r, &req); err != nil {
@@ -534,6 +571,7 @@ func (s *Server) handlePullImage(w http.ResponseWriter, r *http.Request, c *sshp
 	writeJSON(w, http.StatusOK, map[string]string{"output": out})
 }
 
+// handleRemoveImage — DELETE /api/images?ref=: удалить образ.
 func (s *Server) handleRemoveImage(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -547,6 +585,7 @@ func (s *Server) handleRemoveImage(w http.ResponseWriter, r *http.Request, c *ss
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// handlePruneImages — POST /api/images/prune: удалить неиспользуемые образы.
 func (s *Server) handlePruneImages(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	var req refRequest
 	if err := decode(r, &req); err != nil {
@@ -566,6 +605,7 @@ func (s *Server) handlePruneImages(w http.ResponseWriter, r *http.Request, c *ss
 
 // ---------- тома ----------
 
+// handleVolumes — GET /api/volumes: список томов и кто их использует.
 func (s *Server) handleVolumes(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -577,6 +617,7 @@ func (s *Server) handleVolumes(w http.ResponseWriter, r *http.Request, c *sshpoo
 	writeJSON(w, http.StatusOK, list)
 }
 
+// handleCreateVolume — POST /api/volumes: создать том.
 func (s *Server) handleCreateVolume(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	var req struct {
 		Name string `json:"name"`
@@ -596,6 +637,7 @@ func (s *Server) handleCreateVolume(w http.ResponseWriter, r *http.Request, c *s
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true})
 }
 
+// handleRemoveVolume — DELETE /api/volumes/{name}: удалить том.
 func (s *Server) handleRemoveVolume(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -609,6 +651,7 @@ func (s *Server) handleRemoveVolume(w http.ResponseWriter, r *http.Request, c *s
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+// handlePruneVolumes — POST /api/volumes/prune: удалить неиспользуемые тома.
 func (s *Server) handlePruneVolumes(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	ctx, cancel := s.cmdCtx(r)
 	defer cancel()
@@ -623,10 +666,12 @@ func (s *Server) handlePruneVolumes(w http.ResponseWriter, r *http.Request, c *s
 
 // ---------- проброс портов ----------
 
+// handleTunnels — GET /api/tunnels: активные туннели со статистикой.
 func (s *Server) handleTunnels(w http.ResponseWriter, _ *http.Request, c *sshpool.Conn) {
 	writeJSON(w, http.StatusOK, c.Tunnels())
 }
 
+// handleOpenTunnel — POST /api/tunnels: открыть туннель (локальный порт → адрес на стороне сервера).
 func (s *Server) handleOpenTunnel(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	var req struct {
 		LocalPort  int    `json:"localPort"`
@@ -660,6 +705,7 @@ func (s *Server) handleOpenTunnel(w http.ResponseWriter, r *http.Request, c *ssh
 	writeJSON(w, http.StatusCreated, info)
 }
 
+// handleCloseTunnel — DELETE /api/tunnels/{id}: закрыть туннель.
 func (s *Server) handleCloseTunnel(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || !c.CloseTunnel(id) {

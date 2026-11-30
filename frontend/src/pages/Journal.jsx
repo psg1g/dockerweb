@@ -1,3 +1,4 @@
+// Журнал действий текущего сеанса (кто что запускал/удалял и чем закончилось).
 import React from 'react';
 import { api } from '../api.js';
 import { usePolling } from '../hooks.js';

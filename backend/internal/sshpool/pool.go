@@ -1,3 +1,13 @@
+// Файл pool.go — пул постоянных SSH-соединений.
+//
+// Зачем нужен: подключаться по SSH на каждый клик медленно (рукопожатие,
+// авторизация). Поэтому соединение открывается один раз и живёт, пока
+// пользователь работает. Пул:
+//   - хранит соединения по идентификатору сеанса и ограничивает их число;
+//   - шлёт keep-alive, чтобы сеть/NAT не обрывали «молчащее» соединение;
+//   - при обрыве переподключается сам (учётные данные хранятся только в памяти);
+//   - закрывает соединения, которые давно не использовались;
+//   - при остановке сервера закрывает всё аккуратно (CloseAll).
 package sshpool
 
 import (
@@ -203,6 +213,7 @@ type Conn struct {
 	nextTunnel int
 }
 
+// newConn — создаёт обёртку над SSH-клиентом и запускает keep-alive.
 func newConn(id string, p ConnectParams, cl Client, pool *Pool) *Conn {
 	ctx, cancel := context.WithCancel(context.Background())
 	now := time.Now()
@@ -235,6 +246,7 @@ func (c *Conn) LastActivity() time.Time {
 	return c.lastActivity
 }
 
+// touch — запоминает время последней активности (нужно для закрытия по простою).
 func (c *Conn) touch() {
 	c.mu.Lock()
 	c.lastActivity = time.Now()
@@ -393,6 +405,7 @@ func (c *Conn) shutdown() {
 	}
 }
 
+// newID — генерирует случайный идентификатор сеанса (его получает браузер в cookie).
 func newID() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {

@@ -1,3 +1,6 @@
+// Корневой компонент. Проверяет, есть ли активный SSH-сеанс: если нет — показывает
+// страницу подключения, если есть — боковое меню и нужную страницу по адресу (#/containers и т.д.).
+// Если сервер отвечает 401, пользователя автоматически возвращает на экран входа.
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, setUnauthorizedHandler } from './api.js';
 import { navigate, useHashRoute } from './hooks.js';
