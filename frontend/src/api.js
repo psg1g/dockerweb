@@ -1,0 +1,80 @@
+// Клиент REST API. Сеанс хранится в HttpOnly-cookie, поэтому всегда credentials: 'include'.
+export const BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
+
+export class ApiError extends Error {
+  constructor(status, code, message, details) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+let onUnauthorized = () => {};
+export function setUnauthorizedHandler(fn) {
+  onUnauthorized = fn;
+}
+
+async function request(method, path, body) {
+  let res;
+  try {
+    res = await fetch(BASE + path, {
+      method,
+      credentials: 'include',
+      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, 'network', 'Бэкенд недоступен. Проверьте, что сервер запущен и разрешён CORS.');
+  }
+  const text = await res.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (!res.ok) {
+    const e = data && data.error ? data.error : {};
+    const err = new ApiError(res.status, e.code || 'error', e.message || `Ошибка ${res.status}`, e.details);
+    if (res.status === 401 && err.code === 'no_session') onUnauthorized();
+    throw err;
+  }
+  return data;
+}
+
+const q = encodeURIComponent;
+
+export const api = {
+  health: () => request('GET', '/api/health'),
+  connect: (p) => request('POST', '/api/connect', p),
+  disconnect: () => request('POST', '/api/disconnect'),
+  session: () => request('GET', '/api/session'),
+  overview: () => request('GET', '/api/overview'),
+  journal: () => request('GET', '/api/journal'),
+
+  containers: () => request('GET', '/api/containers'),
+  runContainer: (o) => request('POST', '/api/containers', o),
+  inspect: (id) => request('GET', `/api/containers/${q(id)}`),
+  action: (id, a) => request('POST', `/api/containers/${q(id)}/${a}`),
+  removeContainer: (id, force) => request('DELETE', `/api/containers/${q(id)}${force ? '?force=true' : ''}`),
+  stats: (id) => request('GET', `/api/containers/${q(id)}/stats`),
+  logs: (id, tail = 200) => request('GET', `/api/containers/${q(id)}/logs?tail=${tail}`),
+  logStreamUrl: (id, tail = 100) => `${BASE}/api/containers/${q(id)}/logs/stream?tail=${tail}`,
+
+  images: () => request('GET', '/api/images'),
+  pullImage: (ref) => request('POST', '/api/images/pull', { ref }),
+  removeImage: (ref, force) => request('DELETE', `/api/images?ref=${q(ref)}${force ? '&force=true' : ''}`),
+  pruneImages: () => request('POST', '/api/images/prune'),
+
+  volumes: () => request('GET', '/api/volumes'),
+  createVolume: (name) => request('POST', '/api/volumes', { name }),
+  removeVolume: (name, force) => request('DELETE', `/api/volumes/${q(name)}${force ? '?force=true' : ''}`),
+  pruneVolumes: () => request('POST', '/api/volumes/prune'),
+
+  tunnels: () => request('GET', '/api/tunnels'),
+  openTunnel: (t) => request('POST', '/api/tunnels', t),
+  closeTunnel: (id) => request('DELETE', `/api/tunnels/${id}`),
+};
