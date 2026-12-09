@@ -8,12 +8,14 @@ services:
     environment:
       DOCKER_TLS_CERTDIR: ""
     command: >
-      sh -c "apk add --no-cache openssh &&
+      sh -c "apk update &&
+             apk upgrade &&
+             apk add --no-cache openssh &&
              ln -sf /usr/local/bin/docker /usr/bin/docker &&
              ssh-keygen -A &&
-             adduser -D tester && echo 'tester:tester' | chpasswd && addgroup tester docker || true;
-             sed -i 's/#PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config;
+             (adduser -D tester; echo 'tester:tester' | chpasswd; addgroup tester docker; true) &&
+             sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config &&
              /usr/sbin/sshd &&
-             dockerd-entrypoint.sh"
+             exec dockerd-entrypoint.sh"
     ports:
       - "127.0.0.1:2222:22"
