@@ -9,6 +9,7 @@ services:
       DOCKER_TLS_CERTDIR: ""
     command: >
       sh -c "apk add --no-cache openssh &&
+             ln -sf /usr/local/bin/docker /usr/bin/docker &&
              ssh-keygen -A &&
              adduser -D tester && echo 'tester:tester' | chpasswd && addgroup tester docker || true;
              sed -i 's/#PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config;

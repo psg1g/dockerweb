@@ -14,7 +14,8 @@ export default function ContainerDetail({ id }) {
   const stats = usePolling(() => api.stats(id), 4000, [id]);
   const [tab, setTab] = useState('logs');
 
-  const c = insp.data && insp.data[0];
+  // Бэкенд отдаёт сам объект docker inspect (не массив).
+  const c = Array.isArray(insp.data) ? insp.data[0] : insp.data;
   const state = c && c.State && c.State.Status;
 
   const act = async (a) => {

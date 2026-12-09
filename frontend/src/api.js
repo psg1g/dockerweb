@@ -1,5 +1,9 @@
 // Клиент REST API. Сеанс хранится в HttpOnly-cookie, поэтому всегда credentials: 'include'.
-export const BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
+// По умолчанию API ищем на том же имени хоста, что и страница (порт 8080).
+// Это важно: localhost и 127.0.0.1 для браузера — разные «сайты», и cookie
+// сеанса (SameSite=Lax) между ними не передаётся.
+const defaultBase = `${window.location.protocol}//${window.location.hostname}:8080`;
+export const BASE = (import.meta.env.VITE_API_URL || defaultBase).replace(/\/$/, '');
 
 export class ApiError extends Error {
   constructor(status, code, message, details) {
