@@ -85,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/containers/{id}/stats", s.session(s.handleStats))
 
 	mux.HandleFunc("GET /api/images", s.session(s.handleImages))
+	mux.HandleFunc("GET /api/images/search", s.session(s.handleSearchImages))
 	mux.HandleFunc("POST /api/images/pull", s.session(s.handlePullImage))
 	mux.HandleFunc("POST /api/images/prune", s.session(s.handlePruneImages))
 	mux.HandleFunc("DELETE /api/images", s.session(s.handleRemoveImage))
@@ -341,16 +342,56 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, c *sshpo
 	writeJSON(w, http.StatusOK, map[string]any{"overview": ov, "session": infoOf(c)})
 }
 
-// handleJournal — GET /api/journal: журнал действий текущего сеанса.
-func (s *Server) handleJournal(w http.ResponseWriter, _ *http.Request, c *sshpool.Conn) {
+// handleJournal — GET /api/journal: журнал действий с фильтрами и постраничным выводом.
+// Параметры: page, perPage, q (поиск), action, status (ok|error), from, to (время RFC3339).
+func (s *Server) handleJournal(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
+	q := r.URL.Query()
+	f := journal.Filter{Query: q.Get("q"), Action: q.Get("action"), Status: q.Get("status")}
+	if f.Status != "" && f.Status != "ok" && f.Status != "error" {
+		s.fail(w, fmt.Errorf("%w: status должен быть ok или error", validate.ErrInvalid))
+		return
+	}
+	var err error
+	if f.Page, err = intParam(q.Get("page")); err == nil {
+		f.PerPage, err = intParam(q.Get("perPage"))
+	}
+	if err == nil && q.Get("from") != "" {
+		f.From, err = time.Parse(time.RFC3339, q.Get("from"))
+	}
+	if err == nil && q.Get("to") != "" {
+		f.To, err = time.Parse(time.RFC3339, q.Get("to"))
+	}
+	if err != nil {
+		s.fail(w, fmt.Errorf("%w: некорректный параметр фильтра журнала", validate.ErrInvalid))
+		return
+	}
 	s.jmu.Lock()
 	j := s.journals[c.ID]
 	s.jmu.Unlock()
-	items := []journal.Entry{}
-	if j != nil {
-		items = j.List()
+	if j == nil {
+		j = journal.New(1)
 	}
-	writeJSON(w, http.StatusOK, items)
+	writeJSON(w, http.StatusOK, j.Query(f))
+}
+
+// intParam разбирает необязательный числовой параметр (пусто → 0).
+func intParam(v string) (int, error) {
+	if v == "" {
+		return 0, nil
+	}
+	return strconv.Atoi(v)
+}
+
+// handleSearchImages — GET /api/images/search?q=nginx: поиск образов в Docker Hub.
+func (s *Server) handleSearchImages(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
+	ctx, cancel := s.cmdCtx(r)
+	defer cancel()
+	list, err := docker.New(c).SearchImages(ctx, r.URL.Query().Get("q"), 25)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 // ---------- контейнеры ----------

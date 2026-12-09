@@ -158,3 +158,29 @@ func TestInspectFirstElement(t *testing.T) {
 		t.Fatalf("%s %v", raw, err)
 	}
 }
+
+func TestSearchImages(t *testing.T) {
+	out := `{"Description":"Official build of Nginx.","IsAutomated":"","IsOfficial":"[OK]","Name":"nginx","StarCount":"21000"}
+{"Description":"new format","IsAutomated":false,"IsOfficial":true,"Name":"redis","StarCount":12000}
+`
+	r := &fakeRunner{res: sshpool.ExecResult{Stdout: out}}
+	list, err := New(r).SearchImages(context.Background(), "nginx", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Name != "nginx" || !list[0].Official || list[0].Stars != 21000 || !list[1].Official || list[1].Stars != 12000 {
+		t.Fatalf("разбор: %+v", list)
+	}
+	if want := `docker 'search' '--limit' '10' '--format' '{{json .}}' 'nginx'`; r.cmds[0] != want {
+		t.Fatalf("команда:\n got %s\nwant %s", r.cmds[0], want)
+	}
+	r.cmds = nil
+	for _, bad := range []string{"", "a;b", "$(id)", "a b", "-x", "`id`"} {
+		if _, err := New(r).SearchImages(context.Background(), bad, 10); !errors.Is(err, validate.ErrInvalid) {
+			t.Fatalf("%q: ожидали ErrInvalid, получили %v", bad, err)
+		}
+	}
+	if len(r.cmds) != 0 {
+		t.Fatalf("плохие запросы не должны доходить до сервера: %v", r.cmds)
+	}
+}

@@ -22,6 +22,7 @@ func invalid(format string, a ...any) error {
 var (
 	reContainer = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 	reImage     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,255}$`)
+	reSearch    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./-]{0,127}$`)
 	reVolume    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 	reEnvKey    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 	rePort      = regexp.MustCompile(`^(\d{1,5}):(\d{1,5})(/(tcp|udp))?$`)
@@ -42,6 +43,14 @@ func ContainerRef(s string) error {
 func ImageRef(s string) error {
 	if !reImage.MatchString(s) || strings.Contains(s, "..") {
 		return invalid("некорректное имя образа")
+	}
+	return nil
+}
+
+// SearchTerm проверяет поисковый запрос образа (одно слово без пробелов и спецсимволов).
+func SearchTerm(s string) error {
+	if !reSearch.MatchString(s) {
+		return invalid("некорректный запрос поиска (латиница, цифры, . _ - /)")
 	}
 	return nil
 }

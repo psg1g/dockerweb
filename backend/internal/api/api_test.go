@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,9 @@ func (f *fakeClient) Exec(_ context.Context, cmd string) (sshpool.ExecResult, er
 		return sshpool.ExecResult{Stdout: "27.0.1\n"}, nil
 	case strings.Contains(cmd, "'ps'") && strings.Contains(cmd, "json"):
 		return sshpool.ExecResult{Stdout: `{"ID":"abc","Names":"web","Image":"nginx","Command":"\"nginx\"","CreatedAt":"x","Status":"Up 1 hour","State":"running","Ports":"80/tcp","Mounts":"","Networks":"bridge"}` + "\n"}, nil
+	case strings.Contains(cmd, "'search'"):
+		return sshpool.ExecResult{Stdout: `{"Description":"Official build of Nginx.","IsAutomated":"","IsOfficial":"[OK]","Name":"nginx","StarCount":"21000"}` + "\n" +
+			`{"Description":"Unprivileged nginx","IsAutomated":"","IsOfficial":"","Name":"nginxinc/nginx-unprivileged","StarCount":"150"}` + "\n"}, nil
 	case strings.Contains(cmd, "'rm'") && strings.Contains(cmd, "'missing'"):
 		return sshpool.ExecResult{ExitCode: 1, Stderr: "Error response from daemon: No such container: missing"}, nil
 	}
@@ -352,3 +356,90 @@ func TestBodyTooLarge(t *testing.T) {
 }
 
 var _ = bytes.NewReader
+
+func TestImageSearchEndpoint(t *testing.T) {
+	srv, pool := newServer(t, nil)
+	c := client(t)
+	connect(t, srv, c)
+	resp, body := do(t, c, "GET", srv.URL+"/api/images/search?q=nginx", "", nil)
+	if resp.StatusCode != 200 || !strings.Contains(body, `"name":"nginx"`) || !strings.Contains(body, `"official":true`) || !strings.Contains(body, `"stars":21000`) {
+		t.Fatalf("поиск: %d %s", resp.StatusCode, body)
+	}
+	// Некорректный запрос отклоняется до выполнения команды на сервере.
+	conn, _ := poolFirst(pool)
+	before := len(fakeOf(t, conn).cmds)
+	for _, bad := range []string{"", "a;b", "$(id)", "a b", "-x"} {
+		resp, body = do(t, c, "GET", srv.URL+"/api/images/search?q="+url.QueryEscape(bad), "", nil)
+		if resp.StatusCode != 400 {
+			t.Fatalf("q=%q: ожидали 400, получили %d %s", bad, resp.StatusCode, body)
+		}
+	}
+	if len(fakeOf(t, conn).cmds) != before {
+		t.Fatal("плохой запрос не должен доходить до сервера")
+	}
+}
+
+func TestJournalFiltersAndPaging(t *testing.T) {
+	srv, _ := newServer(t, nil)
+	c := client(t)
+	connect(t, srv, c)
+	hdr := map[string]string{"Origin": origin}
+	// В журнале уже есть запись connect (вход), затем 5 успешных действий и 1 ошибка.
+	for i := 0; i < 5; i++ {
+		do(t, c, "POST", srv.URL+"/api/containers/web/stop", "", hdr)
+	}
+	do(t, c, "DELETE", srv.URL+"/api/containers/missing", "", hdr) // 1 ошибка
+
+	var page struct {
+		Items   []map[string]any `json:"items"`
+		Total   int              `json:"total"`
+		Page    int              `json:"page"`
+		Pages   int              `json:"pages"`
+		Actions []string         `json:"actions"`
+	}
+	get := func(qs string) int {
+		resp, body := do(t, c, "GET", srv.URL+"/api/journal"+qs, "", nil)
+		page = struct {
+			Items   []map[string]any `json:"items"`
+			Total   int              `json:"total"`
+			Page    int              `json:"page"`
+			Pages   int              `json:"pages"`
+			Actions []string         `json:"actions"`
+		}{}
+		if resp.StatusCode == 200 {
+			if err := json.Unmarshal([]byte(body), &page); err != nil {
+				t.Fatalf("%v: %s", err, body)
+			}
+		}
+		return resp.StatusCode
+	}
+	if get("") != 200 || page.Total != 7 || len(page.Items) != 7 || page.Pages != 1 {
+		t.Fatalf("без фильтров: %+v", page)
+	}
+	if get("?perPage=4") != 200 || len(page.Items) != 4 || page.Pages != 2 {
+		t.Fatalf("пагинация: %+v", page)
+	}
+	if get("?perPage=4&page=2") != 200 || len(page.Items) != 3 || page.Page != 2 {
+		t.Fatalf("вторая страница: %+v", page)
+	}
+	if get("?status=error") != 200 || page.Total != 1 || page.Items[0]["action"] != "remove" {
+		t.Fatalf("фильтр по ошибкам: %+v", page)
+	}
+	if get("?status=ok&action=stop") != 200 || page.Total != 5 {
+		t.Fatalf("фильтр действия: %+v", page)
+	}
+	if get("?q=MISSING") != 200 || page.Total != 1 {
+		t.Fatalf("поиск по тексту: %+v", page)
+	}
+	if len(page.Actions) != 3 { // connect, remove, stop
+		t.Fatalf("список действий: %v", page.Actions)
+	}
+	if get("?from=2999-01-01T00:00:00Z") != 200 || page.Total != 0 || page.Pages != 1 {
+		t.Fatalf("диапазон дат: %+v", page)
+	}
+	for _, bad := range []string{"?page=x", "?status=maybe", "?from=вчера", "?perPage=1.5"} {
+		if code := get(bad); code != 400 {
+			t.Fatalf("%s: ожидали 400, получили %d", bad, code)
+		}
+	}
+}

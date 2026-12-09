@@ -65,12 +65,14 @@ npm run dev          # http://localhost:5173
 |---|---|---|
 | GET | `/api/health` | проверка работы |
 | POST | `/api/connect`, `/api/disconnect` | открыть / закрыть сеанс |
-| GET | `/api/session`, `/api/overview`, `/api/journal` | сеанс, сводка, журнал |
+| GET | `/api/session`, `/api/overview` | сеанс, сводка |
+| GET | `/api/journal?page&perPage&q&action&status&from&to` | журнал с фильтрами и пагинацией (`status` = `ok`/`error`, `from`/`to` — время RFC3339) |
 | GET, POST | `/api/containers` | список / запуск |
 | GET, DELETE | `/api/containers/{id}` | inspect / удаление (`?force=true`) |
 | POST | `/api/containers/{id}/{start\|stop\|restart\|pause\|unpause}` | действие |
 | GET | `/api/containers/{id}/logs`, `/logs/stream` (SSE), `/stats` | логи, поток логов, статистика |
 | GET, POST, DELETE | `/api/images`, `/api/images/pull`, `/api/images/prune` | образы |
+| GET | `/api/images/search?q=` | поиск образов в Docker Hub (`docker search` на сервере, нужен интернет на сервере) |
 | GET, POST, DELETE | `/api/volumes`, `/api/volumes/{name}`, `/api/volumes/prune` | тома |
 | GET, POST, DELETE | `/api/tunnels`, `/api/tunnels/{id}` | туннели |
 

@@ -67,3 +67,17 @@ th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--bo
   .layout { grid-template-columns: 1fr; } .sidebar { position: static; height: auto; }
   nav { flex-direction: row; flex-wrap: wrap; } .content { padding: 16px; } .kv { grid-template-columns: 1fr; }
 }
+
+/* Поле выбора образа с поиском */
+.picker { position: relative; flex: 1; min-width: 160px; }
+.picker-list { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); max-height: 320px; overflow-y: auto; padding: 6px; margin: 0; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.picker-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
+.picker-item:hover { background: var(--bg); }
+.picker-desc { flex-basis: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Журнал: панель фильтров и постраничный вывод */
+.filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+.filters input, .filters select { width: auto; min-width: 130px; }
+.filters .grow { flex: 1; min-width: 180px; }
+.pager { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 4px; }
+.pager .pages { display: flex; gap: 6px; align-items: center; }

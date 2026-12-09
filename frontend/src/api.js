@@ -57,7 +57,11 @@ export const api = {
   disconnect: () => request('POST', '/api/disconnect'),
   session: () => request('GET', '/api/session'),
   overview: () => request('GET', '/api/overview'),
-  journal: () => request('GET', '/api/journal'),
+  // params: { page, perPage, q, action, status, from, to } — пустые значения не отправляются.
+  journal: (params = {}) => {
+    const qs = Object.entries(params).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${q(v)}`).join('&');
+    return request('GET', `/api/journal${qs ? `?${qs}` : ''}`);
+  },
 
   containers: () => request('GET', '/api/containers'),
   runContainer: (o) => request('POST', '/api/containers', o),
@@ -69,6 +73,7 @@ export const api = {
   logStreamUrl: (id, tail = 100) => `${BASE}/api/containers/${q(id)}/logs/stream?tail=${tail}`,
 
   images: () => request('GET', '/api/images'),
+  searchImages: (term) => request('GET', `/api/images/search?q=${q(term)}`),
   pullImage: (ref) => request('POST', '/api/images/pull', { ref }),
   removeImage: (ref, force) => request('DELETE', `/api/images?ref=${q(ref)}${force ? '&force=true' : ''}`),
   pruneImages: () => request('POST', '/api/images/prune'),

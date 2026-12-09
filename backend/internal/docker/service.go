@@ -285,6 +285,23 @@ func (s *Service) ListImages(ctx context.Context) ([]Image, error) {
 }
 
 // PullImage скачивает образ; вывод docker pull возвращается как текст.
+// SearchImages ищет образы в реестре командой `docker search` (выполняется на сервере,
+// поэтому ему нужен доступ в интернет). limit ограничен 1..50.
+func (s *Service) SearchImages(ctx context.Context, term string, limit int) ([]ImageSearchResult, error) {
+	term = strings.TrimSpace(term)
+	if err := validate.SearchTerm(term); err != nil {
+		return nil, err
+	}
+	if limit < 1 || limit > 50 {
+		limit = 25
+	}
+	out, err := s.run(ctx, "search", "--limit", strconv.Itoa(limit), "--format", "{{json .}}", term)
+	if err != nil {
+		return nil, err
+	}
+	return parseImageSearch(out)
+}
+
 func (s *Service) PullImage(ctx context.Context, ref string) (string, error) {
 	if err := validate.ImageRef(ref); err != nil {
 		return "", err

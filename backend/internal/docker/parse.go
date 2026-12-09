@@ -6,6 +6,7 @@ package docker
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -30,6 +31,15 @@ type Image struct {
 	Tag        string `json:"tag"`
 	CreatedAt  string `json:"createdAt"`
 	Size       string `json:"size"`
+}
+
+// ImageSearchResult — один результат поиска образа в реестре (Docker Hub).
+type ImageSearchResult struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Stars       int    `json:"stars"`
+	Official    bool   `json:"official"`
+	Automated   bool   `json:"automated"`
 }
 
 // Volume — том.
@@ -211,4 +221,52 @@ func firstJSONElement(out string) ([]byte, error) {
 		return nil, fmt.Errorf("docker inspect вернул неожиданный ответ")
 	}
 	return arr[0], nil
+}
+
+// parseImageSearch разбирает вывод `docker search --format '{{json .}}'`.
+// В разных версиях Docker числа и признаки приходят то числом/bool, то строкой
+// ("123", "[OK]"), поэтому поля читаются как any и приводятся вручную.
+func parseImageSearch(out string) ([]ImageSearchResult, error) {
+	list := []ImageSearchResult{}
+	for _, line := range trimLines(out) {
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var r struct {
+			Name, Description                  string
+			StarCount, IsOfficial, IsAutomated any
+		}
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			return nil, fmt.Errorf("не удалось разобрать вывод docker: %w", err)
+		}
+		list = append(list, ImageSearchResult{
+			Name: r.Name, Description: r.Description,
+			Stars: toInt(r.StarCount), Official: toFlag(r.IsOfficial), Automated: toFlag(r.IsAutomated),
+		})
+	}
+	return list, nil
+}
+
+// toInt приводит число или строку с числом к int (иначе 0).
+func toInt(v any) int {
+	switch x := v.(type) {
+	case float64:
+		return int(x)
+	case string:
+		n, _ := strconv.Atoi(strings.TrimSpace(x))
+		return n
+	}
+	return 0
+}
+
+// toFlag приводит bool или строку ("[OK]", "true") к bool.
+func toFlag(v any) bool {
+	switch x := v.(type) {
+	case bool:
+		return x
+	case string:
+		x = strings.ToLower(strings.TrimSpace(x))
+		return x == "[ok]" || x == "true"
+	}
+	return false
 }

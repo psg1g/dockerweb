@@ -1,5 +1,6 @@
 // Список контейнеров: поиск, фильтр, сортировка, кнопки старт/стоп/рестарт/удаление
 // (удаление — с подтверждением) и форма запуска нового контейнера. Список обновляется каждые 5 секунд.
+import ImagePicker from '../components/ImagePicker.jsx';
 import React, { useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { usePolling } from '../hooks.js';
@@ -128,7 +129,7 @@ function RunForm({ onClose, onDone }) {
   return (
     <Modal title="Запуск контейнера" onClose={onClose}>
       <form onSubmit={submit} className="form">
-        <label>Образ<input value={f.image} onChange={set('image')} placeholder="nginx:alpine" required autoFocus /></label>
+        <label>Образ<ImagePicker value={f.image} onChange={(v) => setF((old) => ({ ...old, image: v }))} autoFocus /></label>
         <label>Имя (необязательно)<input value={f.name} onChange={set('name')} placeholder="web" /></label>
         <label>Порты (по одному в строке)<textarea rows={2} value={f.ports} onChange={set('ports')} placeholder="8080:80" /></label>
         <label>Переменные окружения<textarea rows={2} value={f.env} onChange={set('env')} placeholder="KEY=value" /></label>

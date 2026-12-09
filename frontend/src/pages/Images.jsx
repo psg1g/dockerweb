@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { api } from '../api.js';
 import { usePolling } from '../hooks.js';
 import { useToast } from '../Toasts.jsx';
+import ImagePicker from '../components/ImagePicker.jsx';
 import { Confirm, Empty, ErrorBox, PageHead, Spinner } from '../components/ui.jsx';
 
 export default function Images() {
@@ -44,7 +45,7 @@ export default function Images() {
         <button className="btn danger" onClick={() => setConfirm({ prune: true })}>Удалить неиспользуемые</button>
       </PageHead>
       <form className="toolbar" onSubmit={pull}>
-        <input placeholder="nginx:alpine" value={ref} onChange={(e) => setRef(e.target.value)} required />
+        <ImagePicker value={ref} onChange={setRef} />
         <button className="btn primary" disabled={pulling}>{pulling ? 'Загрузка…' : 'Pull'}</button>
       </form>
       <ErrorBox error={error} onRetry={reload} />
