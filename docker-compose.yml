@@ -15,6 +15,8 @@ services:
              ssh-keygen -A &&
              (adduser -D tester; echo 'tester:tester' | chpasswd; addgroup tester docker; true) &&
              sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config &&
+             sed -i '/^#*AllowTcpForwarding/d' /etc/ssh/sshd_config &&
+             echo 'AllowTcpForwarding yes' >> /etc/ssh/sshd_config &&
              /usr/sbin/sshd &&
              exec dockerd-entrypoint.sh"
     ports:
