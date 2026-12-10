@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -53,5 +54,23 @@ func TestQueryFilterAndPaging(t *testing.T) {
 	}
 	if p = j.Query(Filter{PerPage: 1000}); p.PerPage != 100 {
 		t.Fatalf("максимум на странице: %d", p.PerPage)
+	}
+}
+
+func TestMemoryStoreSeparatesServers(t *testing.T) {
+	st := NewMemoryStore(50)
+	ctx := context.Background()
+	_ = st.Add(ctx, "a@h1:22", Entry{Action: "start", Object: "web", Success: true})
+	_ = st.Add(ctx, "a@h1:22", Entry{Action: "stop", Object: "web", Success: false, Message: "boom"})
+	_ = st.Add(ctx, "b@h2:22", Entry{Action: "pull", Object: "nginx", Success: true})
+	p, err := st.Query(ctx, "a@h1:22", Filter{})
+	if err != nil || p.Total != 2 {
+		t.Fatalf("сервер h1: %+v %v", p, err)
+	}
+	if p, _ = st.Query(ctx, "b@h2:22", Filter{Query: "NGINX"}); p.Total != 1 {
+		t.Fatalf("сервер h2: %+v", p)
+	}
+	if p, _ = st.Query(ctx, "nobody@x:22", Filter{}); p.Total != 0 || p.Pages != 1 {
+		t.Fatalf("неизвестный сервер: %+v", p)
 	}
 }

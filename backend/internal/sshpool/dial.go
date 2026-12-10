@@ -13,6 +13,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -212,6 +213,52 @@ func (s *sshClient) Stream(ctx context.Context, cmd string, w io.Writer) error {
 			return nil
 		}
 		return fmt.Errorf("%w: %v", ErrConnection, err)
+	}
+}
+
+// syncWriter сериализует записи: библиотека SSH может писать stdout и stderr из разных горутин.
+type syncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
+}
+
+// Run — выполняет команду со stdin и потоковым выводом, возвращает код выхода.
+func (s *sshClient) Run(ctx context.Context, cmd string, stdin io.Reader, out io.Writer) (int, error) {
+	sess, err := s.c.NewSession()
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrConnection, err)
+	}
+	defer sess.Close()
+	if stdin != nil {
+		sess.Stdin = stdin
+	}
+	if out != nil {
+		w := &syncWriter{w: out}
+		sess.Stdout, sess.Stderr = w, w
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- sess.Run(cmd) }()
+	select {
+	case <-ctx.Done():
+		_ = sess.Close()
+		return 0, ctx.Err()
+	case err := <-done:
+		var exit *ssh.ExitError
+		switch {
+		case err == nil:
+			return 0, nil
+		case errors.As(err, &exit):
+			return exit.ExitStatus(), nil
+		default:
+			return 0, fmt.Errorf("%w: %v", ErrConnection, err)
+		}
 	}
 }
 

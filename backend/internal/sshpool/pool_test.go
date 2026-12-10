@@ -33,6 +33,13 @@ func (f *fakeClient) Stream(_ context.Context, _ string, w io.Writer) error {
 	_, err := w.Write([]byte("line1\nline2\n"))
 	return err
 }
+func (f *fakeClient) Run(_ context.Context, _ string, stdin io.Reader, out io.Writer) (int, error) {
+	if stdin != nil {
+		_, _ = io.Copy(io.Discard, stdin)
+	}
+	_, err := out.Write([]byte("ran\n"))
+	return 0, err
+}
 func (f *fakeClient) Dial(n, a string) (net.Conn, error) {
 	if f.dialFn != nil {
 		return f.dialFn(n, a)

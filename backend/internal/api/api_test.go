@@ -1,11 +1,14 @@
 package api
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +18,7 @@ import (
 	"time"
 
 	"github.com/psg1g/dockerweb/backend/internal/config"
+	"github.com/psg1g/dockerweb/backend/internal/journal"
 	"github.com/psg1g/dockerweb/backend/internal/sshpool"
 )
 
@@ -30,6 +34,12 @@ func (f *fakeClient) Exec(_ context.Context, cmd string) (sshpool.ExecResult, er
 		return sshpool.ExecResult{Stdout: "27.0.1\n"}, nil
 	case strings.Contains(cmd, "'ps'") && strings.Contains(cmd, "json"):
 		return sshpool.ExecResult{Stdout: `{"ID":"abc","Names":"web","Image":"nginx","Command":"\"nginx\"","CreatedAt":"x","Status":"Up 1 hour","State":"running","Ports":"80/tcp","Mounts":"","Networks":"bridge"}` + "\n"}, nil
+	case strings.Contains(cmd, `printf %s "$HOME"`):
+		return sshpool.ExecResult{Stdout: "/home/tester"}, nil
+	case strings.Contains(cmd, "echo dockerfile"):
+		return sshpool.ExecResult{Stdout: "dockerfile\n"}, nil
+	case strings.Contains(cmd, "'run'"):
+		return sshpool.ExecResult{Stdout: "abcdef0123456789\n"}, nil
 	case strings.Contains(cmd, "'search'"):
 		return sshpool.ExecResult{Stdout: `{"Description":"Official build of Nginx.","IsAutomated":"","IsOfficial":"[OK]","Name":"nginx","StarCount":"21000"}` + "\n" +
 			`{"Description":"Unprivileged nginx","IsAutomated":"","IsOfficial":"","Name":"nginxinc/nginx-unprivileged","StarCount":"150"}` + "\n"}, nil
@@ -42,6 +52,14 @@ func (f *fakeClient) Stream(_ context.Context, _ string, w io.Writer) error {
 	_, _ = w.Write([]byte("first line\nsecond"))
 	_, _ = w.Write([]byte(" line\n"))
 	return nil
+}
+func (f *fakeClient) Run(_ context.Context, cmd string, stdin io.Reader, out io.Writer) (int, error) {
+	f.cmds = append(f.cmds, cmd)
+	if stdin != nil {
+		_, _ = io.Copy(io.Discard, stdin)
+	}
+	_, err := out.Write([]byte("ran\n"))
+	return 0, err
 }
 func (f *fakeClient) Dial(string, string) (net.Conn, error) { return nil, io.EOF }
 func (f *fakeClient) Ping() error                           { return nil }
@@ -59,7 +77,8 @@ func fakeDial(_ context.Context, p sshpool.ConnectParams) (sshpool.Client, error
 	return &fakeClient{}, nil
 }
 
-func newServer(t *testing.T, mutate func(*config.Config)) (*httptest.Server, *sshpool.Pool) {
+// newServer поднимает тестовый сервер. Необязательные функции после mutate настраивают сам Server.
+func newServer(t *testing.T, mutate func(*config.Config), opts ...func(*Server)) (*httptest.Server, *sshpool.Pool) {
 	t.Helper()
 	cfg := config.Config{
 		AllowedOrigins: []string{origin}, CookieSameSite: http.SameSiteLaxMode,
@@ -70,7 +89,11 @@ func newServer(t *testing.T, mutate func(*config.Config)) (*httptest.Server, *ss
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	pool := sshpool.New(fakeDial, sshpool.Config{MaxConns: cfg.MaxConnections}, log)
-	srv := httptest.NewServer(New(cfg, pool, log).Handler())
+	api := New(cfg, pool, log)
+	for _, o := range opts {
+		o(api)
+	}
+	srv := httptest.NewServer(api.Handler())
 	t.Cleanup(func() { srv.Close(); pool.CloseAll() })
 	return srv, pool
 }
@@ -441,5 +464,152 @@ func TestJournalFiltersAndPaging(t *testing.T) {
 		if code := get(bad); code != 400 {
 			t.Fatalf("%s: ожидали 400, получили %d", bad, code)
 		}
+	}
+}
+
+// failingStore имитирует недоступную базу данных.
+type failingStore struct{}
+
+func (failingStore) Add(context.Context, string, journal.Entry) error { return errors.New("db down") }
+func (failingStore) Query(context.Context, string, journal.Filter) (journal.Page, error) {
+	return journal.Page{}, errors.New("db down")
+}
+func (failingStore) Close(context.Context) error { return nil }
+
+func TestJournalStoreFailureDoesNotBreakActions(t *testing.T) {
+	srv, _ := newServer(t, nil, func(s *Server) { s.SetJournal(failingStore{}) })
+	c := client(t)
+	connect(t, srv, c)
+	// Действие выполняется, даже если журнал не смог сохранить запись.
+	resp, body := do(t, c, "POST", srv.URL+"/api/containers/web/stop", "", map[string]string{"Origin": origin})
+	if resp.StatusCode != 200 {
+		t.Fatalf("действие должно пройти: %d %s", resp.StatusCode, body)
+	}
+	// А чтение журнала сообщает о недоступности БД, не раскрывая подробностей.
+	resp, body = do(t, c, "GET", srv.URL+"/api/journal", "", nil)
+	if resp.StatusCode != 500 || errCode(t, body) != "journal_unavailable" || strings.Contains(body, "db down") {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+}
+
+// ---------- развёртывание ----------
+
+// multipartBody собирает форму загрузки: текстовые поля и (необязательно) файл.
+func multipartBody(t *testing.T, fields map[string]string, filename string, file []byte) (string, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		_ = mw.WriteField(k, v)
+	}
+	if filename != "" {
+		fw, _ := mw.CreateFormFile("file", filename)
+		_, _ = fw.Write(file)
+	}
+	_ = mw.Close()
+	return buf.String(), mw.FormDataContentType()
+}
+
+func zipBytes(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for n, body := range files {
+		w, _ := zw.Create(n)
+		_, _ = w.Write([]byte(body))
+	}
+	_ = zw.Close()
+	return b.Bytes()
+}
+
+func postDeploy(t *testing.T, c *http.Client, srv *httptest.Server, fields map[string]string, filename string, file []byte) (*http.Response, string) {
+	body, ctype := multipartBody(t, fields, filename, file)
+	return do(t, c, "POST", srv.URL+"/api/deploy", body, map[string]string{"Origin": origin, "Content-Type": ctype})
+}
+
+func TestDeployUploadStreamsProgress(t *testing.T) {
+	srv, _ := newServer(t, nil)
+	c := client(t)
+	connect(t, srv, c)
+	z := zipBytes(t, map[string]string{"app/Dockerfile": "FROM alpine", "app/hello.txt": "hi"})
+	resp, body := postDeploy(t, c, srv, map[string]string{"name": "demo", "source": "upload", "ports": "8080:80", "replace": "true"}, "app.zip", z)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "▶ Загрузка проекта на сервер") || !strings.Contains(body, "✔ Готово") {
+		t.Fatalf("ход выполнения: %s", body)
+	}
+	last := body[strings.LastIndex(strings.TrimSpace(body), "\n")+1:]
+	if !strings.HasPrefix(last, "::result ") || !strings.Contains(last, `"mode":"dockerfile"`) || !strings.Contains(last, `"container":"demo"`) {
+		t.Fatalf("итоговая строка: %q", last)
+	}
+	// Развёртывание попадает в журнал.
+	_, jb := do(t, c, "GET", srv.URL+"/api/journal?action=deploy", "", nil)
+	if !strings.Contains(jb, `"action":"deploy"`) || !strings.Contains(jb, "demo (dockerfile)") || !strings.Contains(jb, `"success":true`) {
+		t.Fatalf("журнал: %s", jb)
+	}
+}
+
+func TestDeployGitSource(t *testing.T) {
+	srv, pool := newServer(t, nil)
+	c := client(t)
+	connect(t, srv, c)
+	resp, body := postDeploy(t, c, srv, map[string]string{"name": "site", "source": "git", "gitUrl": "https://github.com/psg1g/dockerweb.git", "gitBranch": "main"}, "", nil)
+	if resp.StatusCode != 200 || !strings.Contains(body, "::result ") {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	conn, _ := poolFirst(pool)
+	joined := strings.Join(fakeOf(t, conn).cmds, "\n")
+	if !strings.Contains(joined, "'--branch' 'main'") {
+		t.Fatalf("команды: %s", joined)
+	}
+}
+
+func TestDeployValidationErrors(t *testing.T) {
+	srv, pool := newServer(t, func(c *config.Config) { c.DeployMaxMB = 1 })
+	c := client(t)
+	connect(t, srv, c)
+	conn, _ := poolFirst(pool)
+	before := len(fakeOf(t, conn).cmds)
+	good := zipBytes(t, map[string]string{"Dockerfile": "FROM alpine"})
+	cases := []struct {
+		name   string
+		fields map[string]string
+		file   string
+		data   []byte
+		status int
+		code   string
+	}{
+		{"плохое имя", map[string]string{"name": "Bad;Name", "source": "upload"}, "a.zip", good, 400, "invalid_request"},
+		{"нет файла", map[string]string{"name": "ok", "source": "upload"}, "", nil, 400, "invalid_request"},
+		{"битый zip", map[string]string{"name": "ok", "source": "upload"}, "a.zip", []byte("nope"), 400, "invalid_request"},
+		{"неверный тип файла", map[string]string{"name": "ok", "source": "upload"}, "a.exe", []byte("MZ"), 400, "invalid_request"},
+		{"обход пути", map[string]string{"name": "ok", "source": "upload"}, "a.zip", zipBytes(t, map[string]string{"../evil": "x"}), 400, "invalid_request"},
+		{"http вместо https", map[string]string{"name": "ok", "source": "git", "gitUrl": "http://github.com/u/r"}, "", nil, 400, "invalid_request"},
+		{"инъекция в адресе", map[string]string{"name": "ok", "source": "git", "gitUrl": "https://x.com/a;id"}, "", nil, 400, "invalid_request"},
+		{"плохой порт", map[string]string{"name": "ok", "source": "upload", "ports": "abc"}, "a.zip", good, 400, "invalid_request"},
+		{"слишком большой", map[string]string{"name": "ok", "source": "upload"}, "a.zip", bytes.Repeat([]byte("A"), 3<<20), 413, "too_large"},
+	}
+	for _, tc := range cases {
+		resp, body := postDeploy(t, c, srv, tc.fields, tc.file, tc.data)
+		if resp.StatusCode != tc.status || errCode(t, body) != tc.code {
+			t.Errorf("%s: ожидали %d %s, получили %d %s", tc.name, tc.status, tc.code, resp.StatusCode, body)
+		}
+	}
+	if len(fakeOf(t, conn).cmds) != before {
+		t.Fatal("отклонённые запросы не должны доходить до сервера")
+	}
+}
+
+func TestDeployBlocksForeignOriginAndNeedsSession(t *testing.T) {
+	srv, _ := newServer(t, nil)
+	c := client(t)
+	body, ctype := multipartBody(t, map[string]string{"name": "x"}, "", nil)
+	if resp, _ := do(t, c, "POST", srv.URL+"/api/deploy", body, map[string]string{"Origin": origin, "Content-Type": ctype}); resp.StatusCode != 401 {
+		t.Fatalf("без сеанса: %d", resp.StatusCode)
+	}
+	connect(t, srv, c)
+	if resp, b := do(t, c, "POST", srv.URL+"/api/deploy", body, map[string]string{"Origin": "http://evil.example", "Content-Type": ctype}); resp.StatusCode != 403 {
+		t.Fatalf("чужой источник: %d %s", resp.StatusCode, b)
 	}
 }

@@ -14,10 +14,12 @@ import Images from './pages/Images.jsx';
 import Volumes from './pages/Volumes.jsx';
 import Tunnels from './pages/Tunnels.jsx';
 import Journal from './pages/Journal.jsx';
+import Deploy from './pages/Deploy.jsx';
 
 const NAV = [
   ['/', 'Обзор'],
   ['/containers', 'Контейнеры'],
+  ['/deploy', 'Развёртывание'],
   ['/images', 'Образы'],
   ['/volumes', 'Тома'],
   ['/tunnels', 'Туннели'],
@@ -73,6 +75,7 @@ function Shell() {
   const m = route.match(/^\/containers\/(.+)$/);
   if (m) page = <ContainerDetail id={decodeURIComponent(m[1])} />;
   else if (route === '/containers') page = <Containers />;
+  else if (route === '/deploy') page = <Deploy />;
   else if (route === '/images') page = <Images />;
   else if (route === '/volumes') page = <Volumes />;
   else if (route === '/tunnels') page = <Tunnels />;

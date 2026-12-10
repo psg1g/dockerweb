@@ -48,3 +48,19 @@ func TestBadDuration(t *testing.T) {
 		t.Error("некорректная длительность должна давать ошибку")
 	}
 }
+
+func TestMongoAndDeployDefaultsAndValidation(t *testing.T) {
+	c, err := FromGetenv(env(nil))
+	if err != nil || c.MongoURI != "" || c.MongoDB != "dockerweb" || c.JournalTTLDays != 90 || c.DeployMaxMB != 50 || c.DeployTimeout != 15*time.Minute {
+		t.Fatalf("значения по умолчанию: %+v %v", c, err)
+	}
+	c, err = FromGetenv(env(map[string]string{"MONGO_URI": "mongodb://db:27017", "MONGO_DB": "x", "JOURNAL_TTL_DAYS": "0", "DEPLOY_MAX_MB": "200", "DEPLOY_TIMEOUT": "1h"}))
+	if err != nil || c.MongoURI != "mongodb://db:27017" || c.MongoDB != "x" || c.JournalTTLDays != 0 || c.DeployMaxMB != 200 || c.DeployTimeout != time.Hour {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, bad := range []map[string]string{{"JOURNAL_TTL_DAYS": "-1"}, {"DEPLOY_MAX_MB": "0"}, {"DEPLOY_TIMEOUT": "abc"}} {
+		if _, err := FromGetenv(env(bad)); err == nil {
+			t.Errorf("%v: ожидали ошибку", bad)
+		}
+	}
+}

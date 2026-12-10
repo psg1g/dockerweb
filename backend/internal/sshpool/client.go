@@ -23,6 +23,10 @@ type Client interface {
 	Exec(ctx context.Context, cmd string) (ExecResult, error)
 	// Stream выполняет команду и пишет вывод (stdout+stderr) в w до завершения или отмены ctx.
 	Stream(ctx context.Context, cmd string, w io.Writer) error
+	// Run выполняет команду, подавая stdin (может быть nil) и пересылая вывод (stdout+stderr)
+	// в out по мере появления. Возвращает код выхода команды; error — только при сбое
+	// соединения или отмене ctx. Нужна для загрузки файлов (tar через stdin) и долгих сборок.
+	Run(ctx context.Context, cmd string, stdin io.Reader, out io.Writer) (int, error)
 	// Dial открывает TCP-соединение к addr со стороны сервера (для проброса портов).
 	Dial(network, addr string) (net.Conn, error)
 	// Ping проверяет, что соединение живо (keep-alive).

@@ -20,15 +20,18 @@ func invalid(format string, a ...any) error {
 }
 
 var (
-	reContainer = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
-	reImage     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,255}$`)
-	reSearch    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./-]{0,127}$`)
-	reVolume    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
-	reEnvKey    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
-	rePort      = regexp.MustCompile(`^(\d{1,5}):(\d{1,5})(/(tcp|udp))?$`)
-	reMount     = regexp.MustCompile(`^(/[A-Za-z0-9_./-]*|[a-zA-Z0-9][a-zA-Z0-9_.-]*):/[A-Za-z0-9_./-]*(:(ro|rw))?$`)
-	reHostName  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
-	reUsername  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,63}$`)
+	reContainer  = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+	reImage      = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,255}$`)
+	reSearch     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./-]{0,127}$`)
+	reDeployName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
+	reGitURL     = regexp.MustCompile(`^https://[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}(:[0-9]{1,5})?/[a-zA-Z0-9._~%+@/-]{1,300}$`)
+	reGitBranch  = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,100}$`)
+	reVolume     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+	reEnvKey     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
+	rePort       = regexp.MustCompile(`^(\d{1,5}):(\d{1,5})(/(tcp|udp))?$`)
+	reMount      = regexp.MustCompile(`^(/[A-Za-z0-9_./-]*|[a-zA-Z0-9][a-zA-Z0-9_.-]*):/[A-Za-z0-9_./-]*(:(ro|rw))?$`)
+	reHostName   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+	reUsername   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,63}$`)
 )
 
 // ContainerRef проверяет имя или (короткий/полный) идентификатор контейнера.
@@ -51,6 +54,32 @@ func ImageRef(s string) error {
 func SearchTerm(s string) error {
 	if !reSearch.MatchString(s) {
 		return invalid("некорректный запрос поиска (латиница, цифры, . _ - /)")
+	}
+	return nil
+}
+
+// DeployName проверяет имя развёртывания: оно же имя контейнера, тега образа,
+// проекта compose и папки на сервере, поэтому только строчные буквы, цифры и . _ -
+func DeployName(s string) error {
+	if !reDeployName.MatchString(s) {
+		return invalid("имя развёртывания: строчные латинские буквы, цифры, . _ - (до 63 символов)")
+	}
+	return nil
+}
+
+// GitURL проверяет адрес репозитория: только https, без параметров запроса и
+// пробелов (схемы ssh://, file://, ext:: и прочие запрещены).
+func GitURL(s string) error {
+	if !reGitURL.MatchString(s) || strings.Contains(s, "..") {
+		return invalid("адрес репозитория должен быть вида https://хост/путь/репозиторий.git")
+	}
+	return nil
+}
+
+// GitBranch проверяет имя ветки или тега.
+func GitBranch(s string) error {
+	if !reGitBranch.MatchString(s) || strings.Contains(s, "..") {
+		return invalid("некорректное имя ветки")
 	}
 	return nil
 }

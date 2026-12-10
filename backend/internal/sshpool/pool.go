@@ -360,6 +360,24 @@ func (c *Conn) Stream(ctx context.Context, cmd string, w io.Writer) error {
 	return err
 }
 
+// Run выполняет команду со stdin и потоковым выводом (загрузка файлов, сборка образов).
+// Повторять после обрыва нельзя — stdin уже частично прочитан, поэтому при сбое
+// соединения оно лишь восстанавливается для следующих запросов, а ошибка возвращается.
+func (c *Conn) Run(ctx context.Context, cmd string, stdin io.Reader, out io.Writer) (int, error) {
+	c.touch()
+	cl, err := c.current(ctx)
+	if err != nil {
+		return 0, err
+	}
+	code, err := cl.Run(ctx, cmd, stdin, out)
+	if errors.Is(err, ErrConnection) {
+		if rerr := c.reconnect(ctx, cl); rerr != nil {
+			return code, rerr
+		}
+	}
+	return code, err
+}
+
 // keepAliveLoop периодически проверяет соединение и чинит его при обрыве.
 func (c *Conn) keepAliveLoop(interval time.Duration) {
 	if interval <= 0 {

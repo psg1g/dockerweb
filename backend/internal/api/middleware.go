@@ -62,7 +62,7 @@ func cors(allowed []string, next http.Handler) http.Handler {
 // originGuard — защита от CSRF: запросы, меняющие состояние, с чужого Origin
 // отклоняются. Запрос без Origin идёт не из браузера (curl, тесты) и подделать
 // его с чужой страницы нельзя, поэтому он допускается.
-func originGuard(allowed []string, next http.Handler) http.Handler {
+func originGuard(allowed []string, deployLimit int64, next http.Handler) http.Handler {
 	set := make(map[string]bool, len(allowed))
 	for _, o := range allowed {
 		set[o] = true
@@ -75,7 +75,11 @@ func originGuard(allowed []string, next http.Handler) http.Handler {
 				writeError(w, http.StatusForbidden, "bad_origin", "Запрос с неразрешённого источника.", nil)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // не более 1 МБ
+			limit := int64(1 << 20) // обычные запросы — не более 1 МБ
+			if r.URL.Path == "/api/deploy" {
+				limit = deployLimit // загрузка проекта — свой, больший предел
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})

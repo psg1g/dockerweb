@@ -49,6 +49,35 @@ async function request(method, path, body) {
   return data;
 }
 
+// Развёртывание проекта: ответ — поток текста (ход выполнения). Читаем его по мере поступления
+// и отдаём куски в onText. Ошибки проверки данных приходят обычным JSON (как у остальных методов).
+async function deployRequest(form, onText) {
+  let res;
+  try {
+    res = await fetch(BASE + '/api/deploy', { method: 'POST', credentials: 'include', body: form });
+  } catch {
+    throw new ApiError(0, 'network', 'Бэкенд недоступен. Проверьте, что сервер запущен и разрешён CORS.');
+  }
+  if (!res.ok) {
+    let e = {};
+    try {
+      e = (await res.json()).error || {};
+    } catch {
+      e = {};
+    }
+    const err = new ApiError(res.status, e.code || 'error', e.message || `Ошибка ${res.status}`, e.details);
+    if (res.status === 401 && err.code === 'no_session') onUnauthorized();
+    throw err;
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    onText(dec.decode(value, { stream: true }));
+  }
+}
+
 const q = encodeURIComponent;
 
 export const api = {
@@ -73,6 +102,7 @@ export const api = {
   logStreamUrl: (id, tail = 100) => `${BASE}/api/containers/${q(id)}/logs/stream?tail=${tail}`,
 
   images: () => request('GET', '/api/images'),
+  deploy: deployRequest,
   searchImages: (term) => request('GET', `/api/images/search?q=${q(term)}`),
   pullImage: (ref) => request('POST', '/api/images/pull', { ref }),
   removeImage: (ref, force) => request('DELETE', `/api/images?ref=${q(ref)}${force ? '&force=true' : ''}`),

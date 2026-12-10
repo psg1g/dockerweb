@@ -19,11 +19,14 @@
 Нужны Go 1.22+ и Node.js 18+.
 
 ```bash
+# MongoDB для журнала + тестовый SSH-сервер с Docker (нужен установленный Docker)
+docker compose up -d
+
 # бэкенд
 cd backend
-go mod tidy          # создаст go.sum (зависимость одна: golang.org/x/crypto)
+go mod tidy          # создаст go.sum (зависимости: golang.org/x/crypto, go.mongodb.org/mongo-driver)
 go test ./...
-INSECURE_HOST_KEY=false go run ./cmd/server
+MONGO_URI=mongodb://127.0.0.1:27017 go run ./cmd/server   # без MONGO_URI журнал хранится в памяти
 
 # фронтенд (в другом терминале)
 cd frontend
@@ -54,6 +57,11 @@ npm run dev          # http://localhost:5173
 | `LOGIN_RATE_PER_MIN` | `10` | лимит попыток входа с одного IP |
 | `KNOWN_HOSTS_FILE` | `./data/known_hosts.json` | доверенные ключи серверов |
 | `INSECURE_HOST_KEY` | `false` | **только для разработки**: не проверять ключ сервера |
+| `MONGO_URI` | пусто | строка подключения к MongoDB для журнала (пусто — журнал только в памяти) |
+| `MONGO_DB` | `dockerweb` | имя базы данных |
+| `JOURNAL_TTL_DAYS` | `90` | через сколько дней MongoDB удаляет записи журнала (0 — никогда) |
+| `DEPLOY_MAX_MB` | `50` | максимальный размер загружаемого проекта |
+| `DEPLOY_TIMEOUT` | `15m` | лимит на одно развёртывание (включая сборку образа) |
 
 Фронтенд: `VITE_API_URL` необязательна — по умолчанию API ищется на том же имени хоста, что и страница, порт 8080 (так cookie сеанса работает одинаково при `localhost` и `127.0.0.1`). Если фронтенд открывается с другого адреса, добавьте его в `CORS_ORIGINS`.
 
@@ -72,6 +80,7 @@ npm run dev          # http://localhost:5173
 | POST | `/api/containers/{id}/{start\|stop\|restart\|pause\|unpause}` | действие |
 | GET | `/api/containers/{id}/logs`, `/logs/stream` (SSE), `/stats` | логи, поток логов, статистика |
 | GET, POST, DELETE | `/api/images`, `/api/images/pull`, `/api/images/prune` | образы |
+| POST | `/api/deploy` | развёртывание проекта (multipart: `name`, `source`=`upload`/`git`, `file` или `gitUrl`+`gitBranch`, `ports`, `env`, `volumes`, `restart`, `replace`). Ответ — поток текста с ходом выполнения; последняя строка `::result {json}` или `::error текст` |
 | GET | `/api/images/search?q=` | поиск образов в Docker Hub (`docker search` на сервере, нужен интернет на сервере) |
 | GET, POST, DELETE | `/api/volumes`, `/api/volumes/{name}`, `/api/volumes/prune` | тома |
 | GET, POST, DELETE | `/api/tunnels`, `/api/tunnels/{id}` | туннели |
@@ -103,3 +112,18 @@ docs/                 РАЗБОР_ПРОЕКТА.md — как всё устр�
 - Журнал действий хранится в памяти (не в БД) и очищается с сеансом.
 - Docker управляется через CLI на сервере по SSH, а не через Docker API.
 - Модульные и API-тесты бэкенда (с подменой SSH-клиента) проходят с `-race`. Реальное SSH-подключение и сборка фронтенда в среде разработки не запускались (не было доступа к сети для `go mod download` / `npm install`) — при первом запуске выполните `go mod tidy` и `npm install` и проверьте работу на тестовом сервере (`docker compose`).
+
+## Развёртывание проекта («Развернуть»)
+
+Страница «Развёртывание»: выберите архив проекта (`.zip`, `.tar.gz`, `.tgz`, `.tar`) или одиночный `Dockerfile` / `docker-compose.yml` — либо укажите публичный https-адрес git-репозитория. Бэкенд по SSH:
+
+1. создаёт чистую папку `~/dockerweb-deploy/<имя>` на сервере;
+2. кладёт туда проект: загруженный архив проверяется и пересобирается в «чистый» tar (отклоняются пути с `..`, пропускаются ссылки и устройства, ограничен размер) и отправляется на сервер через stdin команды `tar -x` (аналог `scp`); для git на сервере выполняется `git clone --depth 1` (нужен `git`);
+3. если есть `docker-compose.yml` — `docker compose -p <имя> up -d --build`, иначе по `Dockerfile` — `docker build -t <имя>:latest .`, удаление старого контейнера (если включено «Заменить») и `docker run -d` с портами, переменными и томами из формы;
+4. весь вывод команд идёт в консоль на странице в реальном времени; результат записывается в журнал.
+
+На сервере нужны: `tar`, Docker (для compose — Docker Compose v2), для git-источника — `git`. Приватные репозитории не поддерживаются (клонирование без запроса пароля).
+
+## Журнал и MongoDB
+
+Журнал действий хранится в коллекции `journal` MongoDB (если задан `MONGO_URI`), записи привязаны к серверу `user@host:port`, поэтому история остаётся после выхода и перезапуска бэкенда. Поиск по тексту, фильтры (действие, результат, даты) и постраничный вывод выполняются запросами к БД (индекс `server + time`, TTL-индекс по сроку хранения). Если `MONGO_URI` не задан — используется хранилище в памяти (последние 1000 записей на сервер).

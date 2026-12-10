@@ -40,24 +40,23 @@ type Server struct {
 	log     *slog.Logger
 	limiter *rateLimiter
 
-	jmu      sync.Mutex
-	journals map[string]*journal.Journal
+	journal journal.Store // журнал действий (MongoDB или память)
+
+	deploying sync.Map // «сервер|имя» → struct{}: какие развёртывания идут прямо сейчас
 }
 
-// New создаёт сервер. Журналы действий освобождаются при закрытии соединения.
+// New создаёт сервер. По умолчанию журнал хранится в памяти; постоянное хранилище задаёт SetJournal.
 func New(cfg config.Config, pool *sshpool.Pool, log *slog.Logger) *Server {
 	s := &Server{
 		cfg: cfg, pool: pool, log: log,
-		limiter:  newRateLimiter(cfg.LoginRatePerMin, time.Minute),
-		journals: map[string]*journal.Journal{},
-	}
-	pool.OnClose = func(id string) {
-		s.jmu.Lock()
-		delete(s.journals, id)
-		s.jmu.Unlock()
+		limiter: newRateLimiter(cfg.LoginRatePerMin, time.Minute),
+		journal: journal.NewMemoryStore(1000),
 	}
 	return s
 }
+
+// SetJournal подменяет хранилище журнала (например, на MongoDB). Вызывать до Handler().
+func (s *Server) SetJournal(st journal.Store) { s.journal = st }
 
 // Handler собирает маршруты и цепочку middleware.
 func (s *Server) Handler() http.Handler {
@@ -90,6 +89,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/images/prune", s.session(s.handlePruneImages))
 	mux.HandleFunc("DELETE /api/images", s.session(s.handleRemoveImage))
 
+	mux.HandleFunc("POST /api/deploy", s.session(s.handleDeploy))
+
 	mux.HandleFunc("GET /api/volumes", s.session(s.handleVolumes))
 	mux.HandleFunc("POST /api/volumes", s.session(s.handleCreateVolume))
 	mux.HandleFunc("POST /api/volumes/prune", s.session(s.handlePruneVolumes))
@@ -106,7 +107,7 @@ func (s *Server) Handler() http.Handler {
 	// Порядок: снаружи внутрь. CORS стоит раньше всего, чтобы preflight-запросы
 	// OPTIONS отвечались без проверки сеанса.
 	var h http.Handler = mux
-	h = originGuard(s.cfg.AllowedOrigins, h)
+	h = originGuard(s.cfg.AllowedOrigins, s.deployMaxBytes()+(1<<20), h)
 	h = secureHeaders(h)
 	h = cors(s.cfg.AllowedOrigins, h)
 	h = logging(s.log, h)
@@ -186,25 +187,32 @@ func decode(r *http.Request, v any) error {
 	return nil
 }
 
+// contextWithTimeout — контекст запроса с ограничением по времени.
+func contextWithTimeout(r *http.Request, d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), d)
+}
+
 // cmdCtx — создаёт контекст с таймаутом COMMAND_TIMEOUT, чтобы команда не висела вечно.
 func (s *Server) cmdCtx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), s.cfg.CommandTimeout)
 }
 
-// record добавляет запись в журнал действий этого сеанса.
+// serverKey — ключ журнала: записи принадлежат серверу (user@host:port), а не сеансу,
+// поэтому история остаётся доступной после повторного входа.
+func serverKey(c *sshpool.Conn) string { return fmt.Sprintf("%s@%s:%d", c.Username, c.Host, c.Port) }
+
+// record добавляет запись в журнал действий. Сбой хранилища не должен ломать само
+// действие, поэтому ошибка только пишется в лог.
 func (s *Server) record(c *sshpool.Conn, action, object string, err error) {
-	s.jmu.Lock()
-	j := s.journals[c.ID]
-	if j == nil {
-		j = journal.New(200)
-		s.journals[c.ID] = j
-	}
-	s.jmu.Unlock()
-	e := journal.Entry{Action: action, Object: object, Success: err == nil}
+	e := journal.Entry{Time: time.Now().UTC(), Action: action, Object: object, Success: err == nil}
 	if err != nil {
 		e.Message = err.Error()
 	}
-	j.Add(e)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if serr := s.journal.Add(ctx, serverKey(c), e); serr != nil {
+		s.log.Error("journal add", "err", serr)
+	}
 }
 
 // ---------- подключение ----------
@@ -365,13 +373,13 @@ func (s *Server) handleJournal(w http.ResponseWriter, r *http.Request, c *sshpoo
 		s.fail(w, fmt.Errorf("%w: некорректный параметр фильтра журнала", validate.ErrInvalid))
 		return
 	}
-	s.jmu.Lock()
-	j := s.journals[c.ID]
-	s.jmu.Unlock()
-	if j == nil {
-		j = journal.New(1)
+	page, qerr := s.journal.Query(r.Context(), serverKey(c), f)
+	if qerr != nil {
+		s.log.Error("journal query", "err", qerr)
+		writeError(w, http.StatusInternalServerError, "journal_unavailable", "Журнал недоступен (проверьте подключение к базе данных).", nil)
+		return
 	}
-	writeJSON(w, http.StatusOK, j.Query(f))
+	writeJSON(w, http.StatusOK, page)
 }
 
 // intParam разбирает необязательный числовой параметр (пусто → 0).

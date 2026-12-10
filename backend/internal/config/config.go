@@ -25,6 +25,11 @@ type Config struct {
 	LoginRatePerMin   int           // LOGIN_RATE_PER_MIN: попыток входа в минуту с одного IP
 	KnownHostsFile    string        // KNOWN_HOSTS_FILE: доверенные отпечатки серверов
 	InsecureHostKey   bool          // INSECURE_HOST_KEY: НЕ проверять ключ сервера (только dev!)
+	MongoURI          string        // MONGO_URI: строка подключения к MongoDB; пусто — журнал только в памяти
+	MongoDB           string        // MONGO_DB: имя базы данных
+	JournalTTLDays    int           // JOURNAL_TTL_DAYS: через сколько дней MongoDB удаляет записи (0 — никогда)
+	DeployMaxMB       int           // DEPLOY_MAX_MB: максимальный размер загружаемого проекта для развёртывания
+	DeployTimeout     time.Duration // DEPLOY_TIMEOUT: лимит на всё развёртывание (сборка образа может быть долгой)
 }
 
 // Load читает настройки из окружения процесса.
@@ -69,6 +74,11 @@ func FromGetenv(get func(string) string) (Config, error) {
 		LoginRatePerMin:   num("LOGIN_RATE_PER_MIN", 10),
 		KnownHostsFile:    str("KNOWN_HOSTS_FILE", "./data/known_hosts.json"),
 		InsecureHostKey:   flag("INSECURE_HOST_KEY"),
+		MongoURI:          str("MONGO_URI", ""),
+		MongoDB:           str("MONGO_DB", "dockerweb"),
+		JournalTTLDays:    num("JOURNAL_TTL_DAYS", 90),
+		DeployMaxMB:       num("DEPLOY_MAX_MB", 50),
+		DeployTimeout:     dur("DEPLOY_TIMEOUT", "15m"),
 	}
 	if err != nil {
 		return Config{}, err
@@ -94,6 +104,9 @@ func FromGetenv(get func(string) string) (Config, error) {
 	}
 	c.AllowedOrigins = origins
 
+	if c.JournalTTLDays < 0 || c.DeployMaxMB < 1 {
+		return Config{}, fmt.Errorf("JOURNAL_TTL_DAYS не может быть отрицательным, DEPLOY_MAX_MB — меньше 1")
+	}
 	if c.MaxConnections < 1 || c.LoginRatePerMin < 1 {
 		return Config{}, fmt.Errorf("MAX_CONNECTIONS и LOGIN_RATE_PER_MIN должны быть положительными")
 	}

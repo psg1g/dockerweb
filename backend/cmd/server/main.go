@@ -15,6 +15,8 @@ import (
 	"github.com/psg1g/dockerweb/backend/internal/api"
 	"github.com/psg1g/dockerweb/backend/internal/config"
 	"github.com/psg1g/dockerweb/backend/internal/hostkeys"
+	"github.com/psg1g/dockerweb/backend/internal/journal"
+	"github.com/psg1g/dockerweb/backend/internal/mongostore"
 	"github.com/psg1g/dockerweb/backend/internal/sshpool"
 )
 
@@ -48,14 +50,37 @@ func run(log *slog.Logger) error {
 		log,
 	)
 
+	// Журнал действий: MongoDB, если задан MONGO_URI, иначе в памяти.
+	var jstore journal.Store = journal.NewMemoryStore(1000)
+	if cfg.MongoURI != "" {
+		mctx, mcancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ms, merr := mongostore.Open(mctx, cfg.MongoURI, cfg.MongoDB, cfg.JournalTTLDays)
+		mcancel()
+		if merr != nil {
+			return merr // явно настроенная БД недоступна — лучше остановиться, чем молча терять историю
+		}
+		jstore = ms
+		log.Info("journal storage: mongodb", "db", cfg.MongoDB)
+	} else {
+		log.Warn("MONGO_URI не задан: журнал хранится в памяти и пропадёт при перезапуске")
+	}
+	defer func() {
+		cctx, ccancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer ccancel()
+		_ = jstore.Close(cctx)
+	}()
+
 	// baseCtx отменяется при остановке: это завершает долгие потоки логов (SSE),
 	// иначе Shutdown ждал бы их до таймаута.
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
 
+	apiServer := api.New(cfg, pool, log)
+	apiServer.SetJournal(jstore)
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           api.New(cfg, pool, log).Handler(),
+		Handler:           apiServer.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       2 * time.Minute,

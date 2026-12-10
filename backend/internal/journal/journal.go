@@ -73,8 +73,8 @@ type Page struct {
 	Actions []string `json:"actions"` // все встречающиеся действия — для выпадающего списка
 }
 
-// Query применяет фильтр и возвращает запрошенную страницу (новые записи первыми).
-func (j *Journal) Query(f Filter) Page {
+// Normalized возвращает фильтр с допустимыми значениями страницы и её размера.
+func (f Filter) Normalized() Filter {
 	if f.PerPage < 1 {
 		f.PerPage = 20
 	}
@@ -84,45 +84,64 @@ func (j *Journal) Query(f Filter) Page {
 	if f.Page < 1 {
 		f.Page = 1
 	}
+	return f
+}
+
+// PagesFor — сколько страниц нужно для total записей (минимум одна).
+func PagesFor(total, perPage int) int {
+	pages := (total + perPage - 1) / perPage
+	if pages < 1 {
+		pages = 1
+	}
+	return pages
+}
+
+// Clamp сводит номер страницы к существующему (запросили слишком далёкую — отдаём последнюю).
+func (f Filter) Clamp(total int) Filter {
+	f = f.Normalized()
+	if pages := PagesFor(total, f.PerPage); f.Page > pages {
+		f.Page = pages
+	}
+	return f
+}
+
+// Match сообщает, подходит ли запись под условия фильтра (страница не учитывается).
+func (f Filter) Match(e Entry) bool {
+	if f.Action != "" && e.Action != f.Action {
+		return false
+	}
+	if f.Status == "ok" && !e.Success || f.Status == "error" && e.Success {
+		return false
+	}
+	if !f.From.IsZero() && e.Time.Before(f.From) || !f.To.IsZero() && e.Time.After(f.To) {
+		return false
+	}
+	q := strings.ToLower(strings.TrimSpace(f.Query))
+	return q == "" || strings.Contains(strings.ToLower(e.Action+" "+e.Object+" "+e.Message), q)
+}
+
+// Query применяет фильтр и возвращает запрошенную страницу (новые записи первыми).
+func (j *Journal) Query(f Filter) Page {
+	f = f.Normalized()
 	all := j.List()
 	seen := map[string]bool{}
-	var actions []string
+	actions := []string{}
 	matched := []Entry{}
-	q := strings.ToLower(strings.TrimSpace(f.Query))
 	for _, e := range all {
 		if !seen[e.Action] {
 			seen[e.Action] = true
 			actions = append(actions, e.Action)
 		}
-		if f.Action != "" && e.Action != f.Action {
-			continue
+		if f.Match(e) {
+			matched = append(matched, e)
 		}
-		if f.Status == "ok" && !e.Success || f.Status == "error" && e.Success {
-			continue
-		}
-		if !f.From.IsZero() && e.Time.Before(f.From) || !f.To.IsZero() && e.Time.After(f.To) {
-			continue
-		}
-		if q != "" && !strings.Contains(strings.ToLower(e.Action+" "+e.Object+" "+e.Message), q) {
-			continue
-		}
-		matched = append(matched, e)
 	}
 	sort.Strings(actions)
-	pages := (len(matched) + f.PerPage - 1) / f.PerPage
-	if pages < 1 {
-		pages = 1
-	}
-	if f.Page > pages { // запросили страницу за пределами — отдаём последнюю
-		f.Page = pages
-	}
+	f = f.Clamp(len(matched))
 	from := (f.Page - 1) * f.PerPage
 	to := from + f.PerPage
 	if to > len(matched) {
 		to = len(matched)
 	}
-	if actions == nil {
-		actions = []string{}
-	}
-	return Page{Items: matched[from:to], Total: len(matched), Page: f.Page, PerPage: f.PerPage, Pages: pages, Actions: actions}
+	return Page{Items: matched[from:to], Total: len(matched), Page: f.Page, PerPage: f.PerPage, Pages: PagesFor(len(matched), f.PerPage), Actions: actions}
 }

@@ -1,7 +1,16 @@
 # Тестовый SSH-сервер с Docker внутри (docker-in-docker) для отладки приложения.
 # Запуск: docker compose up -d
 # Подключение в интерфейсе: host 127.0.0.1, порт 2222, пользователь tester, пароль tester
+# Также поднимается MongoDB для журнала действий: MONGO_URI=mongodb://127.0.0.1:27017
 services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"   # только локальный доступ; без пароля — для разработки
+    volumes:
+      - mongo-data:/data/db       # данные журнала переживают перезапуск контейнера
+
   testhost:
     image: docker:27-dind
     privileged: true
@@ -10,7 +19,7 @@ services:
     command: >
       sh -c "apk update &&
              apk upgrade &&
-             apk add --no-cache openssh &&
+             apk add --no-cache openssh git &&
              ln -sf /usr/local/bin/docker /usr/bin/docker &&
              ssh-keygen -A &&
              (adduser -D tester; echo 'tester:tester' | chpasswd; addgroup tester docker; true) &&
@@ -21,3 +30,6 @@ services:
              exec dockerd-entrypoint.sh"
     ports:
       - "127.0.0.1:2222:22"
+
+volumes:
+  mongo-data:
