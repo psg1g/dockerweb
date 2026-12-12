@@ -38,7 +38,7 @@ export default function Journal() {
       <p className="muted">Журнал хранится в памяти сервера (последние 200 записей) и очищается при завершении сеанса.</p>
 
       <div className="filters">
-        <input className="grow" placeholder="Поиск по действию, объекту, сообщению" value={f.q} onChange={set('q')} />
+        <input className="grow" placeholder="Поиск по журналу" value={f.q} onChange={set('q')} />
         <select value={f.action} onChange={set('action')} title="Действие">
           <option value="">Все действия</option>
           {(data ? data.actions : []).map((a) => <option key={a} value={a}>{a}</option>)}

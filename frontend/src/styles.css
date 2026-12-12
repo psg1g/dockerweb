@@ -87,5 +87,5 @@ th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--bo
 .tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
 .tabs button { background: none; border: 0; color: inherit; font: inherit; padding: 7px 16px; cursor: pointer; }
 .tabs button.on { background: var(--accent); color: #fff; }
-.checkrow { display: flex; align-items: center; gap: 8px; } .checkrow input { width: auto; }
+.checkrow { display: flex; flex-direction: row; align-items: center; gap: 8px; } .checkrow input { width: auto; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } @media (max-width: 700px) { .grid2 { grid-template-columns: 1fr; } }
