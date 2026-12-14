@@ -58,6 +58,7 @@ func lines(v string) []string {
 // Ответ — поток текста: строки хода выполнения; последняя строка — «::result {json}»
 // или «::error сообщение». Ошибки проверки данных приходят обычным JSON с кодом 400.
 func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request, c *sshpool.Conn) {
+	// max — предельный размер загружаемого проекта в байтах (DEPLOY_MAX_MB).
 	max := s.deployMaxBytes()
 	timeout := s.cfg.DeployTimeout
 	if timeout <= 0 {
@@ -66,6 +67,7 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request, c *sshpool
 	// Загрузка большого файла может идти дольше обычного лимита чтения запроса сервера.
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(timeout))
 
+	// Читаем форму: до 8 МБ держим в памяти, остальное Go сохраняет во временных файлах на диске, поэтому большой проект не занимает всю память.
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
@@ -75,8 +77,10 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request, c *sshpool
 		s.fail(w, fmt.Errorf("%w: не удалось прочитать форму загрузки", validate.ErrInvalid))
 		return
 	}
+	// По завершении удаляем временные файлы загрузки.
 	defer r.MultipartForm.RemoveAll()
 
+	// Собираем запрос на развёртывание из полей формы; многострочные поля разбиваются на списки.
 	req := deploy.Request{
 		Name:      strings.TrimSpace(r.FormValue("name")),
 		GitURL:    strings.TrimSpace(r.FormValue("gitUrl")),
@@ -87,6 +91,7 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request, c *sshpool
 		Restart:   r.FormValue("restart"),
 		Replace:   r.FormValue("replace") == "true",
 	}
+	// Источник «файл»: читаем загруженный архив (git-поля при этом игнорируем).
 	if r.FormValue("source") != "git" {
 		req.GitURL, req.GitBranch = "", ""
 		f, hdr, err := r.FormFile("file")
@@ -95,6 +100,7 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request, c *sshpool
 			return
 		}
 		defer f.Close()
+		// Читаем не больше max+1 байт: лишний байт позволяет понять, что файл превысил лимит, не загружая его целиком.
 		data, err := io.ReadAll(io.LimitReader(f, max+1))
 		if err != nil || int64(len(data)) > max {
 			writeError(w, http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("Проект больше %d МБ.", max>>20), nil)
@@ -108,6 +114,7 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request, c *sshpool
 		}
 		req.Archive = plan
 	}
+	// Проверяем имя, адрес git, порты, переменные и тома теми же правилами, что и при обычном запуске контейнера.
 	if err := deploy.Validate(req); err != nil {
 		s.fail(w, err)
 		return
@@ -122,25 +129,30 @@ func (s *Server) handleDeploy(w http.ResponseWriter, r *http.Request, c *sshpool
 	}
 	defer s.deploying.Delete(key)
 
+	// Для потока нужен Flusher — он отправляет данные браузеру сразу, не накапливая в буфере.
 	fl, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "internal", "Потоковая передача не поддерживается.", nil)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	// Просим прокси (nginx) не буферизовать ответ, иначе браузер увидит ход выполнения только в конце.
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	out := flushWriter{w: w, fl: fl, touch: c.Touch}
 
 	ctx, cancel := contextWithTimeout(r, timeout)
 	defer cancel()
+	// Основная работа: загрузка проекта, сборка и запуск; вывод команд сразу уходит в поток out.
 	res, err := deploy.Run(ctx, c, req, out)
 	object := req.Name
 	if res.Mode != "" {
 		object += " (" + res.Mode + ")"
 	}
+	// Записываем развёртывание в журнал (с типом проекта), независимо от успеха.
 	s.record(c, "deploy", object, err)
 	if err != nil {
+		// Итоговая строка для интерфейса: «::error текст» или «::result {json}»; переводы строк из ошибки убираем, чтобы строка не разорвалась.
 		fmt.Fprintf(out, "::error %s\n", strings.ReplaceAll(err.Error(), "\n", " "))
 		return
 	}

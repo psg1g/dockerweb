@@ -6,11 +6,13 @@ import { usePolling } from '../hooks.js';
 import { useToast } from '../Toasts.jsx';
 import { Empty, PageHead, fmtTime } from '../components/ui.jsx';
 
+// lines — превращает многострочное поле формы в список непустых строк.
 const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
 // Из имени файла делаем допустимое имя развёртывания: app-Main.zip → app-main.
 const nameFromFile = (fn) => fn.replace(/\.(zip|tar\.gz|tgz|tar)$/i, '').toLowerCase().replace(/[^a-z0-9_.-]+/g, '-').replace(/^[^a-z0-9]+/, '').slice(0, 63);
 
+// Начальные значения формы; replace: true — заменять контейнер с таким же именем.
 const emptyForm = { name: '', gitUrl: '', gitBranch: '', ports: '', env: '', volumes: '', restart: 'no', replace: true };
 
 // Deploy — страница «Развёртывание»: выбор проекта (файл или git), параметры, консоль хода выполнения и история.
@@ -23,9 +25,12 @@ export default function Deploy() {
   const [raw, setRaw] = useState('');            // весь вывод вместе со служебными строками «::…»
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  // Ссылка на окно консоли — нужна, чтобы прокручивать его вниз.
   const consoleRef = useRef(null);
+  // Последние пять развёртываний берём из журнала (действие deploy); сами не обновляем — только после завершения.
   const history = usePolling(() => api.journal({ action: 'deploy', perPage: 5 }), 0);
 
+  // set('поле') возвращает обработчик, который записывает значение в нужное поле формы.
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   // Прокручиваем консоль вниз при появлении новых строк.
@@ -33,12 +38,14 @@ export default function Deploy() {
     if (consoleRef.current) consoleRef.current.scrollTop = consoleRef.current.scrollHeight;
   }, [raw]);
 
+  // Выбор файла: если имя ещё не введено, подставляем его из имени файла.
   const pickFile = (e) => {
     const fl = e.target.files[0] || null;
     setFile(fl);
     if (fl && !f.name) setF({ ...f, name: nameFromFile(fl.name) });
   };
 
+  // Отправка проекта: собираем форму multipart и читаем ответ потоком, обновляя консоль по мере поступления текста.
   const submit = async (e) => {
     e.preventDefault();
     if (source === 'upload' && !file) {
@@ -49,6 +56,7 @@ export default function Deploy() {
     setError('');
     setResult(null);
     setRaw('');
+    // FormData позволяет отправить файл и поля одним запросом.
     const form = new FormData();
     form.append('name', f.name.trim());
     form.append('source', source);
@@ -69,6 +77,7 @@ export default function Deploy() {
         text += chunk;
         setRaw(text);
       });
+      // Итог приходит последней строкой: «::result {json}» — успех, «::error текст» — ошибка.
       const res = text.split('\n').find((l) => l.startsWith('::result '));
       const fail = text.split('\n').find((l) => l.startsWith('::error '));
       if (fail) setError(fail.slice(8));
@@ -78,6 +87,7 @@ export default function Deploy() {
       } else setError('Соединение прервано до завершения развёртывания.');
     } catch (er) {
       setError(er.message);
+    // В любом случае снимаем блокировку кнопки и обновляем историю развёртываний.
     } finally {
       setRunning(false);
       history.reload();
@@ -96,12 +106,14 @@ export default function Deploy() {
         иначе по <span className="mono">Dockerfile</span> — <span className="mono">docker build</span> и <span className="mono">docker run</span>.
       </p>
 
+      {/* Форма развёртывания: источник проекта, имя и параметры запуска. */}
       <form className="card form" onSubmit={submit}>
         <div className="tabs">
           <button type="button" className={source === 'upload' ? 'on' : ''} onClick={() => setSource('upload')}>Файл с компьютера</button>
           <button type="button" className={source === 'git' ? 'on' : ''} onClick={() => setSource('git')}>Git-репозиторий</button>
         </div>
 
+        {/* Источник проекта: файл с компьютера или публичный git-репозиторий. */}
         {source === 'upload' ? (
           <label>Проект (.zip, .tar.gz, .tgz, .tar, либо Dockerfile / docker-compose.yml)
             <input type="file" onChange={pickFile} />
@@ -141,6 +153,7 @@ export default function Deploy() {
         </div>
       </form>
 
+      {/* Консоль появляется при запуске и остаётся после завершения, чтобы можно было прочитать вывод. */}
       {(running || raw) && (
         <div className="card">
           <h3>Ход выполнения</h3>
@@ -157,6 +170,7 @@ export default function Deploy() {
       )}
       {error && !raw && <div className="errorbox">{error}</div>}
 
+      {/* История: когда и что разворачивали и чем закончилось (из журнала в базе данных). */}
       <h3>Последние развёртывания</h3>
       {!history.data || history.data.items.length === 0 ? <Empty>Развёртываний пока не было.</Empty> : (
         <div className="card tablewrap">

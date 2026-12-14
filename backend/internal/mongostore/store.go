@@ -32,11 +32,13 @@ type Store struct {
 	coll   *mongo.Collection
 }
 
+// Проверка на этапе компиляции: Store обязан реализовать интерфейс journal.Store.
 var _ journal.Store = (*Store)(nil)
 
 // Open подключается к MongoDB, проверяет связь и создаёт индексы.
 // ttlDays > 0 — записи старше этого срока удаляются самой MongoDB (TTL-индекс).
 func Open(ctx context.Context, uri, dbName string, ttlDays int) (*Store, error) {
+	// Если MongoDB недоступна, не ждём вечно: выбор сервера ограничен 5 секундами.
 	opts := options.Client().ApplyURI(uri).SetServerSelectionTimeout(5 * time.Second)
 	client, err := mongo.Connect(ctx, opts)
 	if err != nil {
@@ -44,15 +46,18 @@ func Open(ctx context.Context, uri, dbName string, ttlDays int) (*Store, error) 
 	}
 	pctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
+	// Connect лишь создаёт клиента и сразу не проверяет связь, поэтому делаем Ping — так ошибка адреса видна при запуске, а не при первой записи.
 	if err := client.Ping(pctx, nil); err != nil {
 		_ = client.Disconnect(ctx)
 		return nil, fmt.Errorf("mongodb: нет связи (%w)", err)
 	}
+	// Все записи всех серверов лежат в одной коллекции journal; сервер различается полем server.
 	coll := client.Database(dbName).Collection("journal")
 	models := []mongo.IndexModel{
 		// Основной запрос: записи сервера, новые первыми.
 		{Keys: bson.D{{Key: "server", Value: 1}, {Key: "time", Value: -1}}},
 	}
+	// TTL-индекс: MongoDB сама удаляет документы, у которых поле time старше заданного срока (проверка раз в минуту).
 	if ttlDays > 0 {
 		models = append(models, mongo.IndexModel{
 			Keys:    bson.D{{Key: "time", Value: 1}},
@@ -68,22 +73,26 @@ func Open(ctx context.Context, uri, dbName string, ttlDays int) (*Store, error) 
 
 // Add сохраняет запись.
 func (s *Store) Add(ctx context.Context, server string, e journal.Entry) error {
+	// Запись добавляется отдельным документом; время берётся из записи, а не из базы.
 	_, err := s.coll.InsertOne(ctx, doc{Server: server, Time: e.Time, Action: e.Action, Object: e.Object, Success: e.Success, Message: e.Message})
 	return err
 }
 
 // filter переводит условия журнала в запрос MongoDB.
 func filter(server string, f journal.Filter) bson.M {
+	// Всегда отбираем записи только этого сервера, остальные условия добавляются по необходимости.
 	q := bson.M{"server": server}
 	if f.Action != "" {
 		q["action"] = f.Action
 	}
+	// Результат: ok — только успешные, error — только с ошибкой, пусто — все.
 	switch f.Status {
 	case "ok":
 		q["success"] = true
 	case "error":
 		q["success"] = false
 	}
+	// Период по времени: $gte — не раньше начала, $lte — не позже конца.
 	tr := bson.M{}
 	if !f.From.IsZero() {
 		tr["$gte"] = f.From
@@ -105,13 +114,17 @@ func filter(server string, f journal.Filter) bson.M {
 
 // Query возвращает страницу записей: фильтрация, сортировка и деление на страницы — на стороне MongoDB.
 func (s *Store) Query(ctx context.Context, server string, f journal.Filter) (journal.Page, error) {
+	// Приводим параметры к допустимым: номер страницы не меньше 1, размер страницы от 1 до 100.
 	f = f.Normalized()
 	q := filter(server, f)
+	// Сначала считаем, сколько записей подходит под фильтр: нужно для числа страниц.
 	total, err := s.coll.CountDocuments(ctx, q)
 	if err != nil {
 		return journal.Page{}, err
 	}
+	// Если запрошена страница за пределами (например, после удаления записей), переходим на последнюю.
 	f = f.Clamp(int(total))
+	// Новые записи первыми; Skip и Limit отдают из базы только одну страницу, а не весь журнал.
 	find := options.Find().
 		SetSort(bson.D{{Key: "time", Value: -1}}).
 		SetSkip(int64((f.Page - 1) * f.PerPage)).
@@ -124,6 +137,7 @@ func (s *Store) Query(ctx context.Context, server string, f journal.Filter) (jou
 	if err := cur.All(ctx, &docs); err != nil {
 		return journal.Page{}, err
 	}
+	// Переводим документы базы в записи журнала; время приводим к UTC.
 	items := make([]journal.Entry, 0, len(docs))
 	for _, d := range docs {
 		items = append(items, journal.Entry{Time: d.Time.UTC(), Action: d.Action, Object: d.Object, Success: d.Success, Message: d.Message})

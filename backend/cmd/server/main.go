@@ -31,10 +31,12 @@ func main() {
 
 // run — собирает все части сервера (настройки, хранилище ключей, журнал, пул SSH, HTTP-сервер), запускает его и аккуратно останавливает по сигналу завершения.
 func run(log *slog.Logger) error {
+	// Настройки читаются из переменных окружения (см. .env.example); неверное значение — сразу ошибка запуска.
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
+	// Хранилище доверенных ключей SSH-серверов (файл known_hosts.json): так защищаемся от подмены сервера.
 	store, err := hostkeys.Open(cfg.KnownHostsFile)
 	if err != nil {
 		return err
@@ -43,6 +45,7 @@ func run(log *slog.Logger) error {
 		log.Warn("INSECURE_HOST_KEY=true: ключи SSH-серверов НЕ проверяются. Используйте только для разработки!")
 	}
 
+	// Пул SSH-соединений: держит соединения открытыми, проверяет их keep-alive, переподключает и закрывает по простою.
 	pool := sshpool.New(
 		sshpool.NewSSHDialer(store, cfg.DialTimeout, cfg.InsecureHostKey),
 		sshpool.Config{
@@ -77,9 +80,11 @@ func run(log *slog.Logger) error {
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()
 
+	// HTTP-слой: маршруты, CORS, сеансы и перевод ошибок. Журнал подключаем отдельно, чтобы его можно было подменить в тестах.
 	apiServer := api.New(cfg, pool, log)
 	apiServer.SetJournal(jstore)
 
+	// Таймауты защищают сервер от «зависших» клиентов; WriteTimeout не задан намеренно — иначе оборвались бы долгие потоки (логи, развёртывание).
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           apiServer.Handler(),
@@ -89,6 +94,7 @@ func run(log *slog.Logger) error {
 		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
 
+	// Сервер запускается в отдельной горутине, а главная ждёт либо ошибку сервера, либо сигнал остановки (Ctrl+C / SIGTERM).
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("server started", "addr", cfg.ListenAddr, "cors", cfg.AllowedOrigins)
@@ -104,6 +110,7 @@ func run(log *slog.Logger) error {
 	case <-sig.Done():
 	}
 
+	// Мягкая остановка: перестаём принимать новые запросы, даём 10 секунд на завершение текущих и закрываем SSH.
 	log.Info("shutting down")
 	cancelBase()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

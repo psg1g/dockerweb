@@ -9,11 +9,16 @@ import { Confirm, Empty, ErrorBox, PageHead, Spinner } from '../components/ui.js
 // Images — страница образов: поиск и загрузка (pull), список, удаление и очистка неиспользуемых.
 export default function Images() {
   const toast = useToast();
+  // Интервал 0 — список не обновляется сам, только по кнопке «Обновить» и после действий.
   const { data, error, loading, reload } = usePolling(api.images, 0);
+  // Введённое имя образа (с тегом или без).
   const [ref, setRef] = useState('');
+  // Признак «идёт загрузка»: блокирует кнопку, чтобы не нажать дважды.
   const [pulling, setPulling] = useState(false);
+  // Что сейчас подтверждаем: {prune: true} — очистку, {image} — удаление выбранного образа.
   const [confirm, setConfirm] = useState(null);
 
+  // Загрузка образа: загрузка может идти долго, поэтому показываем состояние «Загрузка…».
   const pull = async (e) => {
     e.preventDefault();
     setPulling(true);
@@ -28,7 +33,9 @@ export default function Images() {
       setPulling(false);
     }
   };
+  // Образ без имени (<none>) показываем по идентификатору, остальные — как имя:тег.
   const name = (i) => (i.repository === '<none>' ? i.id : `${i.repository}:${i.tag}`);
+  // Общая обёртка для действий: выполнить, показать уведомление и обновить список; ошибку — в уведомление.
   const run = async (fn, ok) => {
     try {
       await fn();
@@ -46,6 +53,7 @@ export default function Images() {
         <button className="btn danger" onClick={() => setConfirm({ prune: true })}>Удалить неиспользуемые</button>
       </PageHead>
       <form className="toolbar" onSubmit={pull}>
+        {/* Поле имени образа с подсказками из Docker Hub. */}
         <ImagePicker value={ref} onChange={setRef} />
         <button className="btn primary" disabled={pulling}>{pulling ? 'Загрузка…' : 'Pull'}</button>
       </form>
@@ -65,6 +73,7 @@ export default function Images() {
           </table>
         </div>
       )}
+      {/* Окна подтверждения: опасные действия выполняются только после согласия. */}
       {confirm && confirm.prune && (
         <Confirm danger title="Очистить образы?" text="Будут удалены все образы, не используемые ни одним контейнером (docker image prune -a)." confirmLabel="Удалить" onClose={() => setConfirm(null)} onConfirm={() => run(api.pruneImages, 'Неиспользуемые образы удалены')} />
       )}

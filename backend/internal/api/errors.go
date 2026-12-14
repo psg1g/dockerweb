@@ -14,6 +14,7 @@ import (
 	"github.com/psg1g/dockerweb/backend/internal/validate"
 )
 
+// errorBody — единый формат ошибки для интерфейса: машинный код, понятное сообщение и необязательные подробности.
 type errorBody struct {
 	Error struct {
 		Code    string         `json:"code"`
@@ -38,6 +39,7 @@ func writeError(w http.ResponseWriter, status int, code, msg string, details map
 
 // fail превращает любую ошибку приложения в понятный JSON-ответ с нужным HTTP-статусом.
 func (s *Server) fail(w http.ResponseWriter, err error) {
+	// 1) Проблема с ключом сервера: новый — просим подтвердить отпечаток, изменился — блокируем (возможна подмена).
 	var hk *sshpool.HostKeyError
 	if errors.As(err, &hk) {
 		code, msg := "host_key_unknown", "Ключ сервера ещё не подтверждён. Сверьте отпечаток и подтвердите подключение."
@@ -49,6 +51,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		})
 		return
 	}
+	// 2) Docker на сервере вернул ошибку: по её виду подбираем код ответа (нет docker, нет прав, не найдено, конфликт).
 	var ce *docker.CommandError
 	if errors.As(err, &ce) {
 		switch ce.Kind {
@@ -65,9 +68,12 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		}
 		return
 	}
+	// 3) Остальные ошибки: неверный ввод, вход, лимиты, обрыв связи, таймаут. Что не узнали — внутренняя ошибка (подробности только в логе).
 	switch {
+	// Неверный ввод: показываем текст проверки без служебного префикса.
 	case errors.Is(err, validate.ErrInvalid):
 		writeError(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), validate.ErrInvalid.Error()+": "), nil)
+	// Логин, пароль или ключ не подошли (сервер доступен).
 	case errors.Is(err, sshpool.ErrAuth):
 		writeError(w, http.StatusUnauthorized, "auth_failed", "Не удалось войти: неверный логин, пароль или ключ.", nil)
 	case errors.Is(err, sshpool.ErrPassphraseRequired):
@@ -76,12 +82,15 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "pool_full", "Достигнут лимит одновременных подключений. Попробуйте позже.", nil)
 	case errors.Is(err, sshpool.ErrPortInUse):
 		writeError(w, http.StatusConflict, "port_in_use", "Этот локальный порт уже занят.", nil)
+	// До сервера не достучались: неверный адрес или порт, сервер выключен, сеть недоступна.
 	case errors.Is(err, sshpool.ErrConnect):
 		writeError(w, http.StatusBadGateway, "connect_failed", "Не удалось подключиться к серверу: проверьте адрес, порт и доступность.", nil)
+	// Соединение было, но оборвалось и не восстановилось.
 	case errors.Is(err, sshpool.ErrNotConnected), errors.Is(err, sshpool.ErrConnection):
 		writeError(w, http.StatusBadGateway, "connection_lost", "SSH-соединение потеряно и не восстановилось.", nil)
 	case errors.Is(err, context.DeadlineExceeded):
 		writeError(w, http.StatusGatewayTimeout, "timeout", "Команда выполнялась слишком долго и была прервана.", nil)
+	// Клиент закрыл вкладку или отменил запрос; 499 — нестандартный код, принятый для такого случая.
 	case errors.Is(err, context.Canceled):
 		writeError(w, 499, "canceled", "Запрос отменён.", nil)
 	default:
