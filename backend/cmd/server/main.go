@@ -20,6 +20,7 @@ import (
 	"github.com/psg1g/dockerweb/backend/internal/sshpool"
 )
 
+// main — точка входа: запускает run и при фатальной ошибке пишет её в лог и завершает программу с кодом 1.
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	if err := run(log); err != nil {
@@ -28,6 +29,7 @@ func main() {
 	}
 }
 
+// run — собирает все части сервера (настройки, хранилище ключей, журнал, пул SSH, HTTP-сервер), запускает его и аккуратно останавливает по сигналу завершения.
 func run(log *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {

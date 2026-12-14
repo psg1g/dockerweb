@@ -5,6 +5,7 @@ import { usePolling } from '../hooks.js';
 import { useToast } from '../Toasts.jsx';
 import { Empty, ErrorBox, PageHead, Spinner, fmtBytes } from '../components/ui.jsx';
 
+// Tunnels — страница проброса портов: форма открытия туннеля и таблица открытых туннелей со счётчиками.
 export default function Tunnels() {
   const toast = useToast();
   const { data, error, loading, reload } = usePolling(api.tunnels, 3000);

@@ -5,8 +5,10 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { Modal } from '../components/ui.jsx';
 
+// KEY — ключ localStorage для списка недавних серверов (только адрес и логин, без паролей и ключей).
 const KEY = 'dm_saved_hosts';
 
+// loadSaved — читает список недавних серверов; при ошибке хранилища возвращает пустой список.
 function loadSaved() {
   try {
     return JSON.parse(localStorage.getItem(KEY)) || [];
@@ -24,6 +26,7 @@ function saveHost(h) {
   }
 }
 
+// Connect — страница входа: адрес, порт, логин и пароль или приватный ключ; показывает окно подтверждения отпечатка ключа сервера.
 export default function Connect({ onConnected }) {
   const [f, setF] = useState({ host: '', port: '22', username: '', authType: 'password', password: '', privateKey: '', passphrase: '' });
   const [saved, setSaved] = useState(loadSaved);

@@ -31,6 +31,7 @@ const maxEntries = 20000 // защита от архивов с миллиона
 // ErrArchive — архив не прошёл проверку (формат, пути, размер).
 var ErrArchive = errors.New("некорректный архив")
 
+// archiveErr — создаёт ошибку «с проблемой в архиве», чтобы вызывающий код мог отличить её от прочих (errors.Is(err, ErrArchive)).
 func archiveErr(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrArchive, fmt.Sprintf(format, a...))
 }

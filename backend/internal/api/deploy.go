@@ -33,6 +33,7 @@ type flushWriter struct {
 	touch func()
 }
 
+// Write передаёт порцию вывода в ответ и сразу отправляет её браузеру (Flush), поэтому ход развёртывания виден в реальном времени.
 func (f flushWriter) Write(p []byte) (int, error) {
 	n, err := f.w.Write(p)
 	f.fl.Flush()

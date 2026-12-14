@@ -48,6 +48,7 @@ export function useHashRoute() {
   return route;
 }
 
+// navigate — переходит на страницу, меняя адрес после # (маршрутизация без перезагрузки).
 export function navigate(path) {
   window.location.hash = path;
 }

@@ -59,6 +59,7 @@ type HostKeyError struct {
 	Expected    string // ожидаемый (для Kind == "changed")
 }
 
+// Error формирует сообщение: ключ сервера ещё не подтверждён либо изменился (возможна подмена сервера).
 func (e *HostKeyError) Error() string {
 	if e.Kind == "changed" {
 		return "host key for " + e.HostPort + " has changed (expected " + e.Expected + ", got " + e.Fingerprint + ")"

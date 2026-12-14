@@ -30,6 +30,7 @@ func NewMemoryStore(perHost int) *MemoryStore {
 	return &MemoryStore{perHost: perHost, byHost: map[string]*Journal{}}
 }
 
+// journal возвращает кольцевой буфер записей конкретного сервера, создавая его при первом обращении (под защитой мьютекса).
 func (m *MemoryStore) journal(server string) *Journal {
 	m.mu.Lock()
 	defer m.mu.Unlock()

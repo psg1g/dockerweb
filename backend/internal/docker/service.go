@@ -47,6 +47,7 @@ type CommandError struct {
 	Stderr   string
 }
 
+// Error возвращает текст ошибки docker (stderr); если он пуст — сообщение с кодом выхода.
 func (e *CommandError) Error() string {
 	if e.Stderr == "" {
 		return "docker exited with code " + strconv.Itoa(e.ExitCode)
@@ -173,6 +174,7 @@ func (s *Service) InspectContainer(ctx context.Context, ref string) ([]byte, err
 	return firstJSONElement(out)
 }
 
+// clampTail — ограничивает число запрашиваемых строк логов: по умолчанию 200, не больше 5000, чтобы не перегрузить соединение и браузер.
 func clampTail(tail int) int {
 	switch {
 	case tail <= 0:
@@ -302,6 +304,7 @@ func (s *Service) SearchImages(ctx context.Context, term string, limit int) ([]I
 	return parseImageSearch(out)
 }
 
+// PullImage загружает образ из реестра (docker pull); имя образа предварительно проверяется.
 func (s *Service) PullImage(ctx context.Context, ref string) (string, error) {
 	if err := validate.ImageRef(ref); err != nil {
 		return "", err

@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { usePolling } from '../hooks.js';
 import { ErrorBox, PageHead, Spinner, fmtBytes } from '../components/ui.jsx';
 
+// Dashboard — страница «Обзор»: число контейнеров по состояниям, версия Docker, сведения о сервере и место на диске.
 export default function Dashboard() {
   const { data, error, loading, reload } = usePolling(api.overview, 10000);
   if (loading && !data) return <Spinner />;
@@ -51,6 +52,7 @@ export default function Dashboard() {
   );
 }
 
+// Stat — карточка с одним показателем.
 function Stat({ label, value, sub }) {
   return (
     <div className="card stat">

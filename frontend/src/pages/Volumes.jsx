@@ -5,6 +5,7 @@ import { usePolling } from '../hooks.js';
 import { useToast } from '../Toasts.jsx';
 import { Confirm, Empty, ErrorBox, PageHead, Spinner } from '../components/ui.jsx';
 
+// Volumes — страница томов: создание, список с указанием контейнеров, использующих том, удаление.
 export default function Volumes() {
   const toast = useToast();
   const { data, error, loading, reload } = usePolling(api.volumes, 0);

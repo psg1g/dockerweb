@@ -1,9 +1,12 @@
 // Всплывающие уведомления («Контейнер запущен», «Ошибка…»). useToast() даёт функции ok() и err().
 import React, { createContext, useCallback, useContext, useState } from 'react';
 
+// Ctx — общий контекст, через который любой компонент может показать уведомление.
 const Ctx = createContext({ push: () => {} });
+// useToast — хук для показа уведомлений из любого компонента.
 export const useToast = () => useContext(Ctx);
 
+// ToastProvider — хранит список уведомлений и убирает каждое через несколько секунд.
 export function ToastProvider({ children }) {
   const [items, setItems] = useState([]);
   const push = useCallback((kind, text) => {

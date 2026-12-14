@@ -3,6 +3,7 @@
 // Это важно: localhost и 127.0.0.1 для браузера — разные «сайты», и cookie
 // сеанса (SameSite=Lax) между ними не передаётся.
 const defaultBase = `${window.location.protocol}//${window.location.hostname}:8080`;
+// BASE — адрес серверной части; задаётся VITE_API_URL, иначе берётся по умолчанию (см. выше).
 export const BASE = (import.meta.env.VITE_API_URL || defaultBase).replace(/\/$/, '');
 
 export class ApiError extends Error {
@@ -15,10 +16,12 @@ export class ApiError extends Error {
 }
 
 let onUnauthorized = () => {};
+// setUnauthorizedHandler — App задаёт функцию, которая вызывается при ответе 401 «нет сеанса» и возвращает на страницу входа.
 export function setUnauthorizedHandler(fn) {
   onUnauthorized = fn;
 }
 
+// request — единая функция запросов: добавляет cookie, разбирает JSON и превращает ошибки сервера в ApiError.
 async function request(method, path, body) {
   let res;
   try {
@@ -80,6 +83,7 @@ async function deployRequest(form, onText) {
 
 const q = encodeURIComponent;
 
+// api — набор функций по одной на каждый маршрут серверной части; страницы используют только их.
 export const api = {
   health: () => request('GET', '/api/health'),
   connect: (p) => request('POST', '/api/connect', p),

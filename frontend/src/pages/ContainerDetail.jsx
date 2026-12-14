@@ -8,6 +8,7 @@ import { ErrorBox, PageHead, Spinner, StateBadge } from '../components/ui.jsx';
 
 const MAX_LINES = 1000;
 
+// ContainerDetail — страница контейнера: состояние и нагрузка, вкладки «Логи» (поток SSE), «Параметры» и «Inspect (JSON)».
 export default function ContainerDetail({ id }) {
   const toast = useToast();
   const insp = usePolling(() => api.inspect(id), 0, [id]);
@@ -67,6 +68,7 @@ export default function ContainerDetail({ id }) {
   );
 }
 
+// Info — вкладка «Параметры»: порты, тома, переменные окружения и политика перезапуска из inspect.
 function Info({ c }) {
   const ports = Object.entries((c.NetworkSettings && c.NetworkSettings.Ports) || {});
   return (

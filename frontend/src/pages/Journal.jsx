@@ -11,6 +11,7 @@ const emptyFilters = { q: '', action: '', status: '', from: '', to: '' };
 const dayStart = (d) => (d ? new Date(`${d}T00:00:00`).toISOString() : '');
 const dayEnd = (d) => (d ? new Date(`${d}T23:59:59.999`).toISOString() : '');
 
+// Journal — страница журнала действий: поиск, фильтры (действие, результат, даты) и постраничный вывод; всё считает сервер.
 export default function Journal() {
   const [f, setF] = useState(emptyFilters);
   const [q, setQ] = useState('');       // текст поиска, применяемый с задержкой

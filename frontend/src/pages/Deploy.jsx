@@ -13,6 +13,7 @@ const nameFromFile = (fn) => fn.replace(/\.(zip|tar\.gz|tgz|tar)$/i, '').toLower
 
 const emptyForm = { name: '', gitUrl: '', gitBranch: '', ports: '', env: '', volumes: '', restart: 'no', replace: true };
 
+// Deploy — страница «Развёртывание»: выбор проекта (файл или git), параметры, консоль хода выполнения и история.
 export default function Deploy() {
   const toast = useToast();
   const [source, setSource] = useState('upload'); // upload | git

@@ -155,6 +155,7 @@ const maxOutput = 8 << 20 // 8 МБ вывода команды — защитн
 // limitedBuffer не даёт команде забить память бесконечным выводом.
 type limitedBuffer struct{ bytes.Buffer }
 
+// Write записывает вывод команды в буфер, но не больше maxOutput байт: лишнее отбрасывается, чтобы огромный вывод не съел память.
 func (b *limitedBuffer) Write(p []byte) (int, error) {
 	if b.Len()+len(p) > maxOutput {
 		return len(p), nil // молча отбрасываем лишнее
@@ -222,6 +223,7 @@ type syncWriter struct {
 	w  io.Writer
 }
 
+// Write записывает данные под мьютексом: в один приёмник пишут stdout и stderr одновременно, и без блокировки данные могли бы перемешаться или вызвать гонку.
 func (s *syncWriter) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

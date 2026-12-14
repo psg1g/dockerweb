@@ -4,6 +4,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 
+// ImagePicker — поле имени образа с подсказками из Docker Hub: после паузы ввода запрашивает /api/images/search и показывает список для выбора.
 export default function ImagePicker({ value, onChange, placeholder = 'nginx:alpine', autoFocus }) {
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);

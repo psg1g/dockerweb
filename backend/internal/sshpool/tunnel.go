@@ -55,6 +55,7 @@ type TunnelInfo struct {
 	LastError   string    `json:"lastError,omitempty"`
 }
 
+// info возвращает снимок состояния туннеля (адреса, счётчики соединений и трафика, последняя ошибка) для показа в интерфейсе.
 func (t *Tunnel) info() TunnelInfo {
 	t.mu.Lock()
 	lastErr := t.lastError
@@ -67,12 +68,14 @@ func (t *Tunnel) info() TunnelInfo {
 	}
 }
 
+// setErr запоминает последнюю ошибку туннеля, чтобы показать её пользователю.
 func (t *Tunnel) setErr(err error) {
 	t.mu.Lock()
 	t.lastError = err.Error()
 	t.mu.Unlock()
 }
 
+// track регистрирует открытое соединение, чтобы закрыть его при закрытии туннеля; возвращает false, если туннель уже закрыт.
 func (t *Tunnel) track(c net.Conn) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -83,12 +86,14 @@ func (t *Tunnel) track(c net.Conn) bool {
 	return true
 }
 
+// untrack убирает соединение из списка, когда оно завершилось само.
 func (t *Tunnel) untrack(c net.Conn) {
 	t.mu.Lock()
 	delete(t.conns, c)
 	t.mu.Unlock()
 }
 
+// close закрывает слушающий порт и все открытые через туннель соединения.
 func (t *Tunnel) close() {
 	_ = t.ln.Close()
 	t.mu.Lock()
@@ -154,6 +159,7 @@ func (c *Conn) Tunnels() []TunnelInfo {
 	return out
 }
 
+// closeAllTunnels закрывает все туннели соединения; вызывается при его закрытии, чтобы не оставалось «висящих» портов.
 func (c *Conn) closeAllTunnels() {
 	c.tmu.Lock()
 	tunnels := c.tunnels
@@ -164,6 +170,7 @@ func (c *Conn) closeAllTunnels() {
 	}
 }
 
+// serveTunnel принимает входящие подключения на локальном порту и для каждого запускает передачу данных в отдельной горутине; выходит, когда порт закрыт.
 func (c *Conn) serveTunnel(t *Tunnel) {
 	for {
 		local, err := t.ln.Accept()
@@ -200,6 +207,7 @@ type countingWriter struct {
 	n *atomic.Int64
 }
 
+// Write записывает данные и добавляет их размер к счётчику трафика туннеля.
 func (cw countingWriter) Write(p []byte) (int, error) {
 	n, err := cw.w.Write(p)
 	cw.n.Add(int64(n))
@@ -208,6 +216,7 @@ func (cw countingWriter) Write(p []byte) (int, error) {
 
 type closeWriter interface{ CloseWrite() error }
 
+// pipe соединяет локального клиента с удалённым адресом через SSH и копирует данные в обе стороны, пока одна из сторон не закроется; ошибки запоминаются в туннеле.
 func (c *Conn) pipe(t *Tunnel, local net.Conn) {
 	defer local.Close()
 	c.touch()

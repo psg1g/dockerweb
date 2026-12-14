@@ -9,6 +9,7 @@ import { Confirm, Empty, ErrorBox, Modal, PageHead, Spinner, StateBadge } from '
 
 const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
+// Containers — страница списка контейнеров: поиск, фильтры, сортировка и кнопки управления.
 export default function Containers() {
   const toast = useToast();
   const { data, error, loading, reload } = usePolling(api.containers, 5000);
@@ -106,6 +107,7 @@ export default function Containers() {
   );
 }
 
+// RunForm — окно запуска контейнера: образ, имя, порты, переменные, тома, политика перезапуска.
 function RunForm({ onClose, onDone }) {
   const toast = useToast();
   const [f, setF] = useState({ image: '', name: '', ports: '', env: '', volumes: '', restart: 'no' });

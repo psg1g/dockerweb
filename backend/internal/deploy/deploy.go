@@ -172,6 +172,7 @@ func Run(ctx context.Context, r Runner, req Request, log io.Writer) (Result, err
 	return res, nil
 }
 
+// shortID — укорачивает идентификатор контейнера до 12 символов, как это делает docker ps.
 func shortID(id string) string {
 	if len(id) > 12 {
 		return id[:12]
@@ -257,6 +258,7 @@ func detect(ctx context.Context, r Runner, dir string) (string, error) {
 	return "", errors.New("в корне проекта нет ни Dockerfile, ни docker-compose.yml")
 }
 
+// humanSize — переводит размер в байтах в читаемый вид: Б, КБ или МБ.
 func humanSize(n int64) string {
 	switch {
 	case n >= 1<<20:

@@ -6,6 +6,7 @@ import { useToast } from '../Toasts.jsx';
 import ImagePicker from '../components/ImagePicker.jsx';
 import { Confirm, Empty, ErrorBox, PageHead, Spinner } from '../components/ui.jsx';
 
+// Images — страница образов: поиск и загрузка (pull), список, удаление и очистка неиспользуемых.
 export default function Images() {
   const toast = useToast();
   const { data, error, loading, reload } = usePolling(api.images, 0);

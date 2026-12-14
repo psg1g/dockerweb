@@ -22,12 +22,14 @@ type errorBody struct {
 	} `json:"error"`
 }
 
+// writeJSON — записывает ответ в формате JSON с нужным HTTP-статусом.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// writeError — отправляет ошибку в едином формате {error: {code, message, details}}: по коду интерфейс показывает понятное сообщение.
 func writeError(w http.ResponseWriter, status int, code, msg string, details map[string]any) {
 	var b errorBody
 	b.Error.Code, b.Error.Message, b.Error.Details = code, msg, details

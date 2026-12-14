@@ -86,6 +86,7 @@ type Overview struct {
 	Disk              []DiskUsage `json:"disk"`
 }
 
+// parseContainers — превращает вывод «docker ps --format json» (по одному JSON-объекту в строке) в список контейнеров; строки-предупреждения пропускаются.
 func parseContainers(out string) ([]Container, error) {
 	list := []Container{}
 	for _, line := range trimLines(out) {
@@ -101,6 +102,7 @@ func parseContainers(out string) ([]Container, error) {
 	return list, nil
 }
 
+// containerFromRaw — собирает Container из «сырых» строковых полей docker: берёт первое имя из списка и убирает кавычки у команды.
 func containerFromRaw(id, names, image, command, created, status, state, ports, mounts, networks string) Container {
 	name := names
 	if i := strings.Index(names, ","); i >= 0 {
@@ -112,6 +114,7 @@ func containerFromRaw(id, names, image, command, created, status, state, ports, 
 	}
 }
 
+// parseImages — разбирает вывод «docker images --format json» в список образов.
 func parseImages(out string) ([]Image, error) {
 	list := []Image{}
 	for _, line := range trimLines(out) {
@@ -127,6 +130,7 @@ func parseImages(out string) ([]Image, error) {
 	return list, nil
 }
 
+// parseVolumes — разбирает вывод «docker volume ls --format json» в список томов.
 func parseVolumes(out string) ([]Volume, error) {
 	list := []Volume{}
 	for _, line := range trimLines(out) {
@@ -160,6 +164,7 @@ func parseVolumeUsage(out string) map[string][]string {
 	return usage
 }
 
+// parseStats — разбирает одну строку «docker stats --no-stream»: загрузка процессора, память, сеть и диск контейнера.
 func parseStats(out string) (*Stats, error) {
 	for _, line := range trimLines(out) {
 		if !strings.HasPrefix(line, "{") {
@@ -174,6 +179,7 @@ func parseStats(out string) (*Stats, error) {
 	return nil, fmt.Errorf("docker не вернул статистику (контейнер не запущен?)")
 }
 
+// parseInfo — разбирает «docker info --format json»: версию Docker, сведения о сервере и число контейнеров по состояниям.
 func parseInfo(out string) (*Overview, error) {
 	var r struct {
 		ServerVersion     string
@@ -199,6 +205,7 @@ func parseInfo(out string) (*Overview, error) {
 	}, nil
 }
 
+// parseDF — разбирает «docker system df»: сколько места занимают образы, контейнеры, тома и кэш; строки, которые не удалось разобрать, пропускаются.
 func parseDF(out string) []DiskUsage {
 	list := []DiskUsage{}
 	for _, line := range trimLines(out) {

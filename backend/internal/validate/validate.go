@@ -15,6 +15,7 @@ import (
 // ErrInvalid оборачивает все ошибки проверки; API превращает его в HTTP 400.
 var ErrInvalid = errors.New("invalid input")
 
+// invalid — создаёт ошибку «недопустимое значение», которую обработчики превращают в ответ 400 invalid_request.
 func invalid(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
 }

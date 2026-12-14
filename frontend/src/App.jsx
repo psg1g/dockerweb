@@ -16,6 +16,7 @@ import Tunnels from './pages/Tunnels.jsx';
 import Journal from './pages/Journal.jsx';
 import Deploy from './pages/Deploy.jsx';
 
+// NAV — пункты бокового меню: адрес (после #) и подпись.
 const NAV = [
   ['/', 'Обзор'],
   ['/containers', 'Контейнеры'],
@@ -26,6 +27,7 @@ const NAV = [
   ['/journal', 'Журнал'],
 ];
 
+// Shell — основная оболочка: проверяет сеанс, показывает страницу входа или меню со страницей по адресу.
 function Shell() {
   const route = useHashRoute();
   const toast = useToast();
@@ -108,6 +110,7 @@ function Shell() {
   );
 }
 
+// App — корень приложения: подключает уведомления и оболочку.
 export default function App() {
   return (
     <ToastProvider>
