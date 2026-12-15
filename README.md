@@ -28,6 +28,7 @@ tar -C ~/.local -xzf go1.X.Y.linux-amd64.tar.gz
 
 # 3. Добавьте Go в PATH
 echo ‘export PATH=$PATH:$HOME/.local/go/bin’ >> ~/.bashrc
+
 source ~/.bashrc
 
 # 4. Проверьте
