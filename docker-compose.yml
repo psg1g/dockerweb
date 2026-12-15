@@ -2,12 +2,14 @@
 # Запуск: docker compose up -d
 # Подключение в интерфейсе: host 127.0.0.1, порт 2222, пользователь tester, пароль tester
 # Также поднимается MongoDB для журнала действий: MONGO_URI=mongodb://127.0.0.1:27017
+# MongoDB необязательна: без MONGO_URI журнал хранится в памяти. Если порт 27017 занят (ошибка «address already in use»),
+# запустите на другом порту: MONGO_PORT=27018 docker compose up -d  и  MONGO_URI=mongodb://127.0.0.1:27018
 services:
   mongo:
     image: mongo:7
     restart: unless-stopped
     ports:
-      - "127.0.0.1:27017:27017"   # только локальный доступ; без пароля — для разработки
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017"   # только локальный доступ; без пароля — для разработки. Порт занят? MONGO_PORT=27018 docker compose up -d
     volumes:
       - mongo-data:/data/db       # данные журнала переживают перезапуск контейнера
 

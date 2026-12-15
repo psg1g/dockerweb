@@ -43,6 +43,7 @@ cd backend
 go mod tidy          # создаст go.sum (зависимости: golang.org/x/crypto, go.mongodb.org/mongo-driver)
 go test ./...
 MONGO_URI=mongodb://127.0.0.1:27017 go run ./cmd/server   # без MONGO_URI журнал хранится в памяти
+# MongoDB необязательна. Если порт 27017 занят: MONGO_PORT=27018 docker compose up -d и MONGO_URI=mongodb://127.0.0.1:27018
 
 # фронтенд (в другом терминале)
 cd frontend
