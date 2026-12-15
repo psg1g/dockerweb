@@ -23,6 +23,7 @@ cd ~/Downloads
 
 # 2. Распакуйте в домашнюю папку
 mkdir -p ~/.local
+
 tar -C ~/.local -xzf go1.X.Y.linux-amd64.tar.gz
 
 # 3. Добавьте Go в PATH
